@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using OpenIPC.Viewer.App;
+using OpenIPC.Viewer.Plugins.Hosting;
 using OpenIPC.Viewer.Web;
 using OpenIPC.Viewer.Web.Auth;
 using OpenIPC.Viewer.Web.Backend;
@@ -66,6 +67,20 @@ internal static class ServerOnly
             // web backend (persistence + CameraDirectoryService).
             Composition.AddPlatformServices(services);
             services.AddWebBackend(dbPath);
+
+            // Plugins (Phase 23) — same discovery as the GUI head. This is the
+            // head that matters for server-side plugins (a SIP gateway has no
+            // business depending on a window being open), and here their
+            // background services start/stop with the generic host.
+            //
+            // Building the Serilog logger here is safe precisely because the two
+            // modes are exclusive: Program returns straight after ServerOnly.Run,
+            // so Composition.Build never runs in this process and nothing else
+            // holds the log file.
+            var configuration = Composition.BuildConfiguration();
+            var levelSwitch = new Serilog.Core.LoggingLevelSwitch(Serilog.Events.LogEventLevel.Information);
+            var serilog = Composition.BuildSerilog(configuration, levelSwitch);
+            services.AddPlugins(Composition.DiscoverPlugins(configuration, serilog));
         }
     }
 

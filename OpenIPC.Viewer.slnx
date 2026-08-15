@@ -11,6 +11,8 @@
     <Project Path="src/OpenIPC.Viewer.Devices/OpenIPC.Viewer.Devices.csproj" />
     <Project Path="src/OpenIPC.Viewer.Infrastructure/OpenIPC.Viewer.Infrastructure.csproj" />
     <Project Path="src/OpenIPC.Viewer.iOS/OpenIPC.Viewer.iOS.csproj" />
+    <Project Path="src/OpenIPC.Viewer.Plugins.Abstractions/OpenIPC.Viewer.Plugins.Abstractions.csproj" />
+    <Project Path="src/OpenIPC.Viewer.Plugins.Hosting/OpenIPC.Viewer.Plugins.Hosting.csproj" />
     <Project Path="src/OpenIPC.Viewer.Video/OpenIPC.Viewer.Video.csproj" />
     <Project Path="src/OpenIPC.Viewer.Web/OpenIPC.Viewer.Web.csproj" />
   </Folder>
@@ -21,6 +23,7 @@
     <Project Path="tests/OpenIPC.Viewer.Infrastructure.Tests/OpenIPC.Viewer.Infrastructure.Tests.csproj">
       <Build Solution="Debug|*" Project="false" />
     </Project>
+    <Project Path="tests/OpenIPC.Viewer.Plugins.Tests/OpenIPC.Viewer.Plugins.Tests.csproj" />
     <Project Path="tests/OpenIPC.Viewer.Video.Tests/OpenIPC.Viewer.Video.Tests.csproj" />
     <Project Path="tests/OpenIPC.Viewer.Web.Tests/OpenIPC.Viewer.Web.Tests.csproj" />
   </Folder>
