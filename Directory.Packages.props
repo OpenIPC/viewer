@@ -61,6 +61,14 @@
          fails Release builds without a Six Labors license key. -->
     <PackageVersion Include="ZXing.Net" Version="0.16.11" />
 
+    <!-- Phase 22: SIP gateway plugin. Pinned to 10.0.12 deliberately — it is the
+         last release under plain BSD-3-Clause. From 10.0.13 the project added a
+         non-OSI "Additional Use Restriction" (field-of-use clause) to its
+         licence, which we will not ship inside a product. Do NOT bump without
+         re-reading LICENSE.md of the target version, and never pull
+         SIPSorceryMedia.FFmpeg (LGPL, and we have our own FFmpeg pipeline). -->
+    <PackageVersion Include="SIPSorcery" Version="10.0.12" />
+
     <!-- Phase 4: ONVIF. Onvif.Core wraps the generated WSDL service clients
          (Device, Media, PTZ) with WS-UsernameToken Digest auth. -->
     <PackageVersion Include="Onvif.Core" Version="3.0.0" />

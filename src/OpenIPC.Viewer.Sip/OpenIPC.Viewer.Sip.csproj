@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SIP gateway (Phase 22), shipped as a plugin (Phase 23): cameras get phone
+       numbers and can be called. Never referenced by any head — it is discovered
+       at runtime from plugins/, which is what keeps this enterprise feature out
+       of the product's build graph. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <!-- Plugins are loaded by path; nothing links against this assembly. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Both open advisories against SIPSorcery 10.0.12 are fixed only in 10.0.14,
+       which is the first release under the restricted licence (see the pin note
+       in Directory.Packages.props). Suppressed per-advisory rather than by
+       disabling the audit, because neither vulnerable component is reachable
+       from this plugin:
+         GHSA-jwjp-4649-v8jp — SCTP SACK parsing (WebRTC data channels; we open
+                               no peer connection and never touch SCTP).
+         GHSA-pfvm-w89x-94jw — TurnServer receive loop (we run no TURN server;
+                               relaying is a WAN concern, explicitly out of
+                               scope for slice A).
+       Revisit if we ever add WebRTC or TURN, or if a patched BSD-3 release ships. -->
+  <ItemGroup>
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jwjp-4649-v8jp" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-pfvm-w89x-94jw" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SIPSorcery" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenIPC.Viewer.Plugins.Abstractions\OpenIPC.Viewer.Plugins.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="plugin.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
