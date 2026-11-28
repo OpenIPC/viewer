@@ -20,5 +20,12 @@ public interface ISnapshotFrameSource
     /// </summary>
     bool Supports(Camera camera);
 
-    Task<byte[]?> GrabAsync(Camera camera, CancellationToken ct);
+    /// <param name="maxWidth">
+    /// Widest the caller can use the still at, in pixels. A hint, not a contract: a source that can
+    /// ask the camera for a smaller frame does (Majestic takes a width), one that cannot ignores it
+    /// and the caller scales. Worth passing for a wall of thumbnails and worth omitting for anything
+    /// kept — a 144-pixel still is nothing to look at afterwards, and off the LAN a full frame per
+    /// camera per refresh is a phone's data plan.
+    /// </param>
+    Task<byte[]?> GrabAsync(Camera camera, CancellationToken ct, int? maxWidth = null);
 }

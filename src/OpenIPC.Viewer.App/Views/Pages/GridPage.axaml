@@ -16,7 +16,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,Auto,*,Auto" b:Adaptive.CompactBelow="700">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" b:Adaptive.CompactBelow="700">
 
     <!-- Toolbar: view mode (live / stills), then page-level tools (health,
          fullscreen) behind a divider. -->
@@ -26,11 +26,27 @@
                  FontSize="{StaticResource FontSizeXl}"
                  FontWeight="SemiBold"
                  Foreground="{StaticResource TextPrimaryBrush}"
+                 TextTrimming="CharacterEllipsis"
                  VerticalAlignment="Center" />
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <!-- Multi-select toggle (camera-actions). When on, tiles show a checkbox
+             and the action bar appears once a camera is picked. -->
+        <ToggleButton IsChecked="{Binding IsSelectionMode}"
+                      IsVisible="{Binding Ui.IsAdvanced}"
+                      Padding="10,6" CornerRadius="6"
+                      VerticalAlignment="Center"
+                      Foreground="{StaticResource TextPrimaryBrush}"
+                      ToolTip.Tip="{Binding [Actions.Toolbar.SelectTooltip], Source={x:Static svc:Localizer.Instance}}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Path Classes="lucide" Data="{StaticResource IconCheckSquare}"
+                  Stroke="{StaticResource TextPrimaryBrush}" Width="15" Height="15" VerticalAlignment="Center" />
+            <TextBlock Classes="wide-only" Text="{Binding [Actions.Toolbar.Select], Source={x:Static svc:Localizer.Instance}}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </ToggleButton>
         <!-- Live video vs stills (periodic snapshots — cheap on big walls). -->
-        <Border Classes="segmented" VerticalAlignment="Center">
+        <Border Classes="segmented" VerticalAlignment="Center" IsVisible="{Binding Ui.IsAdvanced}">
           <StackPanel Orientation="Horizontal" Spacing="2">
             <RadioButton Classes="segment" GroupName="GridViewMode"
                          IsChecked="{Binding LiveMode, Mode=TwoWay}"
@@ -52,11 +68,16 @@
         </Border>
         <ComboBox ItemsSource="{Binding StillsIntervalOptions}"
                   SelectedItem="{Binding StillsIntervalSeconds, Mode=TwoWay}"
-                  IsVisible="{Binding StillsMode}"
                   MinWidth="64"
                   x:CompileBindings="False"
                   VerticalAlignment="Center"
                   ToolTip.Tip="{Binding [Grid.Tooltip.StillsInterval], Source={x:Static svc:Localizer.Instance}}">
+          <ComboBox.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="StillsMode" />
+              <Binding Path="Ui.IsAdvanced" />
+            </MultiBinding>
+          </ComboBox.IsVisible>
           <ComboBox.ItemTemplate>
             <DataTemplate>
               <TextBlock Text="{Binding StringFormat='{}{0}s'}" />
@@ -65,10 +86,12 @@
         </ComboBox>
 
         <Border Width="1" Height="20" Margin="4,0" VerticalAlignment="Center"
+                IsVisible="{Binding Ui.IsAdvanced}"
                 Background="{StaticResource BorderMediumBrush}" />
 
         <StackPanel Orientation="Horizontal" Spacing="4">
           <Button Command="{Binding OpenHealthCommand}"
+                  IsVisible="{Binding Ui.IsAdvanced}"
                   Padding="10,6" CornerRadius="6"
                   Background="{StaticResource Bg2Brush}"
                   BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
@@ -181,7 +204,7 @@
       </ScrollViewer>
 
       <!-- Grid size of the active layout: one button showing the current shape,
-           the full 1×1…5×5 choice in its menu. -->
+           the full 1×1…8×8 choice in its menu. -->
       <Button Grid.Column="1"
               Margin="8,0,0,0" MinHeight="32" Padding="10,0" CornerRadius="6"
               Background="{StaticResource Bg2Brush}"
@@ -226,13 +249,101 @@
                       Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=5}" />
               </MenuItem.Icon>
             </MenuItem>
+            <MenuItem Header="6×6" Command="{Binding SetLayoutCommand}" CommandParameter="6">
+              <MenuItem.Icon>
+                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
+                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=6}" />
+              </MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="7×7" Command="{Binding SetLayoutCommand}" CommandParameter="7">
+              <MenuItem.Icon>
+                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
+                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=7}" />
+              </MenuItem.Icon>
+            </MenuItem>
+            <MenuItem Header="8×8" Command="{Binding SetLayoutCommand}" CommandParameter="8">
+              <MenuItem.Icon>
+                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
+                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=8}" />
+              </MenuItem.Icon>
+            </MenuItem>
           </MenuFlyout>
         </Button.Flyout>
       </Button>
     </Grid>
 
+    <!-- Action bar (camera-actions). Visible while picking cameras; runs a
+         global SSH action across the selection. Laid out as a WrapPanel, not a
+         four-column Grid: on a phone the fixed columns pushed the "define
+         actions in Settings" hint off the right edge, so selection mode looked
+         like it offered nothing at all. -->
+    <Border Grid.Row="2" IsVisible="{Binding ActionBarVisible}"
+            Background="{StaticResource Bg2Brush}"
+            BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+            CornerRadius="8" Padding="10,8" Margin="0,0,0,12">
+      <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+        <TextBlock Text="{Binding SelectedLabel}"
+                   IsVisible="{Binding HasSelection}"
+                   Foreground="{StaticResource TextPrimaryBrush}"
+                   FontWeight="Medium" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding [Actions.SelectHint], Source={x:Static svc:Localizer.Instance}}"
+                   IsVisible="{Binding !HasSelection}"
+                   Foreground="{StaticResource TextTertiaryBrush}"
+                   VerticalAlignment="Center" />
+
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Content="{Binding [Actions.SelectAll], Source={x:Static svc:Localizer.Instance}}"
+                  Command="{Binding SelectAllCommand}"
+                  Padding="8,5" CornerRadius="6"
+                  Background="{StaticResource Bg1Brush}"
+                  BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                  Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+          <Button Content="{Binding [Actions.Clear], Source={x:Static svc:Localizer.Instance}}"
+                  Command="{Binding ClearSelectionCommand}"
+                  Padding="8,5" CornerRadius="6"
+                  Background="{StaticResource Bg1Brush}"
+                  BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                  Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+        </StackPanel>
+
+        <!-- Global action buttons -->
+        <ItemsControl ItemsSource="{Binding GlobalActions}"
+                      IsVisible="{Binding HasGlobalActions}"
+                      VerticalAlignment="Center"
+                      x:CompileBindings="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Content="{Binding Name}"
+                      Command="{Binding DataContext.RunActionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                      CommandParameter="{Binding}"
+                      IsEnabled="{Binding DataContext.HasSelection, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                      Padding="12,6" CornerRadius="6"
+                      Background="{StaticResource AccentBrush}" Foreground="White"
+                      FontWeight="Medium" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding [Actions.EmptyHint], Source={x:Static svc:Localizer.Instance}}"
+                   IsVisible="{Binding !HasGlobalActions}"
+                   Foreground="{StaticResource TextTertiaryBrush}"
+                   TextWrapping="Wrap" MaxWidth="320"
+                   FontSize="12" VerticalAlignment="Center" />
+
+        <TextBlock Text="{Binding ActionStatus}"
+                   IsVisible="{Binding ActionStatus, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   TextWrapping="Wrap"
+                   FontSize="12" VerticalAlignment="Center" />
+      </WrapPanel>
+    </Border>
+
     <!-- Grid -->
-    <ItemsControl Grid.Row="2" ItemsSource="{Binding Slots}" x:CompileBindings="False">
+    <ItemsControl Grid.Row="3" ItemsSource="{Binding Slots}" x:CompileBindings="False">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
           <UniformGrid Columns="{Binding Columns}" Rows="{Binding Rows}" />
@@ -285,11 +396,36 @@
                                                  SourceAspect="{Binding SourceAspect}"
                                                  IsHitTestVisible="False" />
 
-                      <!-- Top-left: name -->
-                      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
-                              Background="#90000000" CornerRadius="3" Padding="6,2">
-                        <TextBlock Text="{Binding Name}" Foreground="White" FontSize="13" FontWeight="Medium" />
-                      </Border>
+                      <!-- Selection highlight ring (camera-actions multi-select). -->
+                      <Border IsVisible="{Binding IsSelected}" IsHitTestVisible="False"
+                              BorderBrush="{StaticResource AccentBrush}" BorderThickness="3"
+                              Background="#2A5B6CD9" CornerRadius="4" />
+
+                      <!-- Center select indicator, shown only in selection mode. -->
+                      <Panel IsVisible="{Binding IsSelectionMode}" IsHitTestVisible="False"
+                             HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border Width="44" Height="44" CornerRadius="22"
+                                BorderBrush="White" BorderThickness="2" Background="#40000000" />
+                        <Border Width="44" Height="44" CornerRadius="22"
+                                Background="{StaticResource AccentBrush}"
+                                IsVisible="{Binding IsSelected}">
+                          <TextBlock Text="✓" Foreground="White" FontSize="22" FontWeight="Bold"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                      </Panel>
+
+                      <!-- Top-left: name + remote-access path badge (B5) -->
+                      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Spacing="4">
+                        <Border Background="#90000000" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
+                          <TextBlock Text="{Binding Name}" Foreground="White" FontSize="13" FontWeight="Medium" />
+                        </Border>
+                        <Border Background="{StaticResource AccentBrush}" CornerRadius="3" Padding="6,2"
+                                HorizontalAlignment="Left"
+                                IsVisible="{Binding ShowPathBadge}">
+                          <TextBlock Text="{Binding PathBadge}" Foreground="White"
+                                     FontFamily="{StaticResource FontMono}" FontSize="10" />
+                        </Border>
+                      </StackPanel>
 
                       <!-- Bottom-center: object counter -->
                       <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="8"
@@ -404,7 +540,7 @@
     </ItemsControl>
 
     <!-- Pager: < 1 2 3 > — pages of the active layout (LayoutSize² per page). -->
-    <Border Grid.Row="3"
+    <Border Grid.Row="4"
             IsVisible="{Binding HasMultiplePages}"
             HorizontalAlignment="Center"
             Margin="0,12,0,0">

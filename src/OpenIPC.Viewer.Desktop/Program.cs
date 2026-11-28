@@ -21,14 +21,23 @@ internal static class Program
         if (ServerOnly.IsRequested(args))
             return ServerOnly.Run(args);
 
+        // A streq://pair link from the panel's button arrives as an argument.
+        var pairingLink = Array.Find(args, a => a.StartsWith("streq:", StringComparison.OrdinalIgnoreCase));
+
         // Opt-in single-instance mode: when another copy already runs and the
         // user enabled the guard, hand focus to it and bail out before any
-        // services (logs, db) spin up.
-        if (!SingleInstanceGuard.TryBecomePrimary() && SingleInstanceGuard.IsEnabledInSettings())
+        // services (logs, db) spin up. A pairing link goes to the running copy
+        // whatever the setting says: it is meant for the app that is open, and a
+        // second window signing itself in beside it would be the wrong app.
+        var primary = SingleInstanceGuard.TryBecomePrimary();
+        if (!primary && (pairingLink is not null || SingleInstanceGuard.IsEnabledInSettings()))
         {
-            SingleInstanceGuard.ActivatePrimary();
+            SingleInstanceGuard.ActivatePrimary(pairingLink);
             return 0;
         }
+
+        if (pairingLink is not null)
+            App.Services.PairingLinkInbox.Offer(pairingLink);
 
         var services = Composition.Build();
         App.App.Services = services;
@@ -37,6 +46,8 @@ internal static class Program
         logger.LogInformation(
             "Starting OpenIPC.Viewer {Version}",
             typeof(Program).Assembly.GetName().Version);
+
+        UrlSchemeRegistration.EnsureRegistered(logger);
 
         int exitCode;
         try

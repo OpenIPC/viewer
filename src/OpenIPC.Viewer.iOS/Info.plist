@@ -50,5 +50,17 @@
     <true/>
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <true/>
+    <!-- streq://pair?code=…&api=… from the Streq panel's QR; Avalonia raises it as an activation. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>org.openipc.viewer.pairing</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>streq</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

@@ -5,8 +5,8 @@ using System.Threading.Tasks;
 namespace OpenIPC.Viewer.Core.Updates;
 
 /// <summary>
-/// Where the app learns about new versions. Public builds read GitHub Releases, builds published
-/// elsewhere a latest.json manifest — which one is a build-time choice (the UpdateFeed MSBuild property).
+/// Where the app learns about new versions — GitHub Releases by default, or an HTTPS
+/// <c>latest.json</c> manifest when overridden via the <c>UpdateFeed</c> MSBuild property.
 /// </summary>
 public interface IUpdateFeed
 {

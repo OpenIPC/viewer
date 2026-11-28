@@ -1,0 +1,225 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OpenIPC.Viewer.App.ViewModels"
+             xmlns:svc="using:OpenIPC.Viewer.App.Services"
+             x:Class="OpenIPC.Viewer.App.Views.StreqSignInForm"
+             x:DataType="vm:StreqSignInFormViewModel">
+
+  <!-- The cloud sign-in form, shared by Settings → Cloud and the beta gate. The
+       three ways in are tabs rather than links under one form: each asks for
+       different things, and a link row made the fastest one — the panel code —
+       the last thing on the screen. -->
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+      <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <!-- A code the person copies off another screen: big, monospaced, centred. -->
+    <Style Selector="TextBox.code">
+      <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <Style Selector="Button.submit">
+      <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,2" />
+      <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+    </Style>
+
+    <!-- Segmented method picker. -->
+    <Style Selector="Button.segment">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6,7" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.segment.selected">
+      <Setter Property="Background" Value="{StaticResource Bg2Brush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.segment.selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource Bg2Brush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel Spacing="16">
+
+    <!-- Which way in. -->
+    <Border IsVisible="{Binding ShowMethods}"
+            Background="{StaticResource Bg0Brush}"
+            CornerRadius="8" Padding="3">
+      <Grid ColumnDefinitions="*,*,*">
+        <Button Grid.Column="0" Classes="segment"
+                Classes.selected="{Binding IsPairMode}"
+                Command="{Binding SelectModeCommand}" CommandParameter="pair"
+                Content="{Binding [Settings.Streq.Method.Pair], Source={x:Static svc:Localizer.Instance}}" />
+        <Button Grid.Column="1" Classes="segment" Margin="2,0"
+                Classes.selected="{Binding IsPasswordMode}"
+                Command="{Binding SelectModeCommand}" CommandParameter="password"
+                Content="{Binding [Settings.Streq.Method.Password], Source={x:Static svc:Localizer.Instance}}" />
+        <Button Grid.Column="2" Classes="segment"
+                Classes.selected="{Binding IsInviteMode}"
+                Command="{Binding SelectModeCommand}" CommandParameter="invite"
+                Content="{Binding [Settings.Streq.Method.Invite], Source={x:Static svc:Localizer.Instance}}" />
+      </Grid>
+    </Border>
+
+    <!-- A code from the panel. Formatted as it is typed (see code-behind); a pasted
+         streq://pair link is accepted as it is. -->
+    <StackPanel Spacing="8" IsVisible="{Binding ShowPairForm}">
+      <TextBlock Classes="label"
+                 Text="{Binding [Settings.Streq.PairCode], Source={x:Static svc:Localizer.Instance}}" />
+      <TextBox x:Name="PairCodeBox" Classes="code"
+               Text="{Binding PairCode, Mode=TwoWay}"
+               PlaceholderText="K7M2-QP4T"
+               KeyDown="OnSubmitKeyDown" />
+      <TextBlock Classes="hint"
+                 Text="{Binding [Settings.Streq.PairHint], Source={x:Static svc:Localizer.Instance}}" />
+      <Button Classes="submit" Margin="0,4,0,0"
+              IsEnabled="{Binding !IsBusy}"
+              Command="{Binding PairCommand}"
+              Content="{Binding [Settings.Streq.Pair], Source={x:Static svc:Localizer.Instance}}" />
+    </StackPanel>
+
+    <!-- Email and password, plus the invite code when creating an account. -->
+    <StackPanel Spacing="12" IsVisible="{Binding ShowCredentials}">
+      <TextBlock Classes="hint" IsVisible="{Binding IsInviteMode}"
+                 Text="{Binding [Settings.Streq.RegisterHint], Source={x:Static svc:Localizer.Instance}}" />
+
+      <StackPanel Spacing="6" IsVisible="{Binding IsInviteMode}">
+        <TextBlock Classes="label"
+                   Text="{Binding [Settings.Streq.InviteCode], Source={x:Static svc:Localizer.Instance}}" />
+        <TextBox Text="{Binding InviteCode, Mode=TwoWay}"
+                 FontFamily="{StaticResource FontMono}"
+                 KeyDown="OnSubmitKeyDown" />
+      </StackPanel>
+
+      <StackPanel Spacing="6">
+        <TextBlock Classes="label"
+                   Text="{Binding [Settings.Streq.Email], Source={x:Static svc:Localizer.Instance}}" />
+        <TextBox Text="{Binding Email, Mode=TwoWay}"
+                 PlaceholderText="you@example.com"
+                 KeyDown="OnSubmitKeyDown" />
+      </StackPanel>
+
+      <StackPanel Spacing="6">
+        <TextBlock Classes="label"
+                   Text="{Binding [Settings.Streq.Password], Source={x:Static svc:Localizer.Instance}}" />
+        <TextBox Text="{Binding Password, Mode=TwoWay}" PasswordChar="•"
+                 KeyDown="OnSubmitKeyDown" />
+      </StackPanel>
+
+      <Button Classes="submit" Margin="0,4,0,0"
+              IsVisible="{Binding IsPasswordMode}"
+              IsEnabled="{Binding !IsBusy}"
+              Command="{Binding SignInCommand}"
+              Content="{Binding [Settings.Streq.SignIn], Source={x:Static svc:Localizer.Instance}}" />
+      <Button Classes="submit" Margin="0,4,0,0"
+              IsVisible="{Binding IsInviteMode}"
+              IsEnabled="{Binding !IsBusy}"
+              Command="{Binding RegisterCommand}"
+              Content="{Binding [Settings.Streq.Register], Source={x:Static svc:Localizer.Instance}}" />
+    </StackPanel>
+
+    <!-- Step two, its own screen: whose account it is, and a way back to the password. -->
+    <StackPanel Spacing="10" IsVisible="{Binding NeedsTotp}">
+      <Button Classes="link" Command="{Binding CancelTotpCommand}"
+              Foreground="{StaticResource TextSecondaryBrush}">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Path Classes="lucide" Data="{StaticResource IconChevronLeft}"
+                Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14"
+                VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Email}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <TextBlock Text="{Binding [Settings.Streq.TotpCode], Source={x:Static svc:Localizer.Instance}}"
+                 FontWeight="SemiBold" TextWrapping="Wrap"
+                 Foreground="{StaticResource TextPrimaryBrush}" />
+      <TextBlock Classes="hint"
+                 Text="{Binding [Settings.Streq.TotpPrompt], Source={x:Static svc:Localizer.Instance}}" />
+      <TextBox x:Name="TotpBox" Classes="code"
+               Text="{Binding TotpCode, Mode=TwoWay}"
+               PlaceholderText="000000" MaxLength="8"
+               KeyDown="OnSubmitKeyDown" />
+      <Button Classes="submit" Margin="0,4,0,0"
+              IsEnabled="{Binding !IsBusy}"
+              Command="{Binding SubmitTotpCommand}"
+              Content="{Binding [Settings.Streq.Confirm], Source={x:Static svc:Localizer.Instance}}" />
+    </StackPanel>
+
+    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}"
+                 Height="2" MinHeight="2" />
+
+    <!-- Status: progress in a neutral wash, a refusal in a red one. -->
+    <Panel IsVisible="{Binding HasStatus}">
+      <Border CornerRadius="6" Background="{StaticResource Bg0Brush}"
+              IsVisible="{Binding !StatusIsError}" />
+      <Border CornerRadius="6" Background="{StaticResource DangerBrush}" Opacity="0.14"
+              IsVisible="{Binding StatusIsError}" />
+      <TextBlock Margin="12,8" TextWrapping="Wrap"
+                 FontSize="{StaticResource FontSizeSm}"
+                 Text="{Binding Status}"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 IsVisible="{Binding !StatusIsError}" />
+      <TextBlock Margin="12,8" TextWrapping="Wrap"
+                 FontSize="{StaticResource FontSizeSm}"
+                 Text="{Binding Status}"
+                 Foreground="{StaticResource DangerBrush}"
+                 IsVisible="{Binding StatusIsError}" />
+    </Panel>
+
+    <!-- Where the session goes. A line of text until somebody asks to change it. -->
+    <Border BorderBrush="{StaticResource BorderWeakBrush}" BorderThickness="0,1,0,0"
+            Padding="0,12,0,0">
+      <StackPanel Spacing="8">
+        <WrapPanel IsVisible="{Binding !IsEditingServer}" ItemSpacing="6">
+          <Path Classes="lucide" Data="{StaticResource IconServer}"
+                Stroke="{StaticResource TextTertiaryBrush}" Width="13" Height="13"
+                VerticalAlignment="Center" />
+          <TextBlock FontSize="{StaticResource FontSizeSm}" VerticalAlignment="Center"
+                     Foreground="{StaticResource TextTertiaryBrush}"
+                     Text="{Binding [Settings.Streq.ServerLabel], Source={x:Static svc:Localizer.Instance}}" />
+          <TextBlock FontSize="{StaticResource FontSizeSm}" VerticalAlignment="Center"
+                     FontFamily="{StaticResource FontMono}"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     Text="{Binding ServerHost}" />
+          <Button Classes="link" FontSize="{StaticResource FontSizeSm}" VerticalAlignment="Center"
+                  Command="{Binding EditServerCommand}"
+                  Content="{Binding [Settings.Streq.ChangeServer], Source={x:Static svc:Localizer.Instance}}" />
+        </WrapPanel>
+        <StackPanel Spacing="6" IsVisible="{Binding IsEditingServer}">
+          <TextBlock Classes="label"
+                     Text="{Binding [Settings.Streq.ServerUrl], Source={x:Static svc:Localizer.Instance}}" />
+          <TextBox Text="{Binding ServerUrl, Mode=TwoWay}"
+                   PlaceholderText="https://api.example.com"
+                   FontFamily="{StaticResource FontMono}"
+                   FontSize="{StaticResource FontSizeSm}"
+                   KeyDown="OnSubmitKeyDown" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

@@ -37,12 +37,20 @@
             BorderThickness="0,0,1,0">
       <DockPanel LastChildFill="True" Margin="12">
 
-        <TextBlock DockPanel.Dock="Top"
-                   Text="OpenIPC Viewer"
-                   FontSize="{StaticResource FontSizeMd}"
-                   FontWeight="SemiBold"
-                   Foreground="{StaticResource TextPrimaryBrush}"
-                   Margin="8,8,8,20" />
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12" Margin="8,10,8,20">
+          <Image Source="{Binding Logo, Source={x:Static svc:Branding.Instance}}"
+                 IsVisible="{Binding HasLogo, Source={x:Static svc:Branding.Instance}}"
+                 Height="44" VerticalAlignment="Center"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
+          <!-- Partial vertical divider between the logo and the product name. -->
+          <Rectangle Width="1" Height="30" VerticalAlignment="Center"
+                     Fill="{StaticResource BorderMediumBrush}" />
+          <TextBlock Text="{Binding AppNameProduct, Source={x:Static svc:Branding.Instance}}"
+                     VerticalAlignment="Center"
+                     FontSize="{StaticResource FontSizeMd}"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+        </StackPanel>
 
         <StackPanel Spacing="2" VerticalAlignment="Top">
           <RadioButton Classes="sidebar" GroupName="DesktopNav"
@@ -82,6 +90,7 @@
             </StackPanel>
           </RadioButton>
           <RadioButton Classes="sidebar" GroupName="DesktopNav"
+                       IsVisible="{Binding Ui.IsAdvanced}"
                        IsChecked="{Binding IsAnalyticsSelected, Mode=OneWay}"
                        Command="{Binding NavigateCommand}"
                        CommandParameter="analytics">

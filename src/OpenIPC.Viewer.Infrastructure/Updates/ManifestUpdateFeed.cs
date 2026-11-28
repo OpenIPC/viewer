@@ -3,9 +3,9 @@ using OpenIPC.Viewer.Core.Updates;
 
 namespace OpenIPC.Viewer.Infrastructure.Updates;
 
-// A release manifest on a web server, for builds not published on GitHub. File names in it are
-// relative to the manifest's folder:
-//   { "version": "0.3.17-vendor1", "publishedAt": "…", "pageUrl": "…" (optional),
+// Custom manifest feed: reads a hosted latest.json manifest where file names are relative
+// to the manifest's folder:
+//   { "version": "0.3.17", "publishedAt": "…", "pageUrl": "…" (optional),
 //     "files": [ { "platform": "android", "label": "arm64", "file": "…-arm64.apk",
 //                  "size": 123, "sha256": "…" }, … ] }
 public sealed class ManifestUpdateFeed : IUpdateFeed

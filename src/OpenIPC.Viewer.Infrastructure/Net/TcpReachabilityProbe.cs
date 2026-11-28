@@ -19,6 +19,11 @@ public sealed class TcpReachabilityProbe : IReachabilityProbe
         if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
             return false;
 
+        // .invalid never resolves (RFC 2606) — it is how a camera imported from the cloud says it has
+        // no LAN address. Asking DNS anyway would cost a lookup timeout on every open for a known "no".
+        if (host.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
+            return false;
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         linked.CancelAfter(timeout);
         try

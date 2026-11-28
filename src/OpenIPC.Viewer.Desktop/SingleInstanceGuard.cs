@@ -63,15 +63,24 @@ internal static class SingleInstanceGuard
         }
     }
 
-    // Second-instance side: ask the primary to come to the foreground.
+    // Second-instance side: ask the primary to come to the foreground, and hand
+    // it a streq://pair link when that is what this copy was started with.
     // Best-effort — if the primary is mid-startup or wedged, we just exit.
-    public static void ActivatePrimary()
+    public static void ActivatePrimary(string? pairingLink = null)
     {
         try
         {
             using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
             client.Connect(timeout: 2000);
-            client.WriteByte(1);
+            if (pairingLink is null)
+            {
+                client.WriteByte(1);
+            }
+            else
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes(pairingLink);
+                client.Write(bytes, 0, bytes.Length);
+            }
             client.Flush();
         }
         catch
@@ -91,7 +100,14 @@ internal static class SingleInstanceGuard
                 {
                     using var server = new NamedPipeServerStream(PipeName, PipeDirection.In, maxNumberOfServerInstances: 1);
                     server.WaitForConnection();
-                    server.ReadByte(); // any payload = "bring yourself to front"
+
+                    // One byte = "bring yourself to front" (the original ping); anything
+                    // longer is a streq://pair link the second copy was started with.
+                    using var payload = new MemoryStream();
+                    server.CopyTo(payload);
+                    if (payload.Length > 1)
+                        OpenIPC.Viewer.App.Services.PairingLinkInbox.Offer(
+                            System.Text.Encoding.UTF8.GetString(payload.ToArray()));
                     Dispatcher.UIThread.Post(ActivateMainWindow);
                 }
                 catch

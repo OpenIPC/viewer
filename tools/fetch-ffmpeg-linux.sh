@@ -123,5 +123,16 @@ else
   echo "[fetch-ffmpeg-linux] ffmpeg binary not found — recording/export will fall back to system PATH" >&2
 fi
 
+# ABI guard. The loader asks for sonames, so an asset from another branch would install cleanly
+# here and only surface at runtime as "FFmpeg native libraries failed to load" on the first
+# stream. Fail in the fetch instead, where the fix is obvious.
+for soname in libavcodec.so.61 libavformat.so.61 libavutil.so.59; do
+  if [[ ! -e "$native_dir/$soname" ]]; then
+    echo "[fetch-ffmpeg-linux] $soname is missing — $ASSET_NAME is not an FFmpeg 7.1 build," >&2
+    echo "                     and FFmpeg.AutoGen 7.1.1 cannot load it. Check the pin." >&2
+    exit 1
+  fi
+done
+
 so_count="$(find "$native_dir" -maxdepth 1 -name '*.so*' | wc -l | tr -d ' ')"
 echo "[fetch-ffmpeg-linux] done. $native_dir contains $so_count .so file(s) + ffmpeg."

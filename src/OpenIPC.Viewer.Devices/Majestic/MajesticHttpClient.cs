@@ -105,13 +105,15 @@ public sealed class MajesticHttpClient : IMajesticClient, IDisposable
     public async Task<MajesticInfo> GetInfoAsync(MajesticEndpoint endpoint, CancellationToken ct)
     {
         using var resp = await SendAsync(endpoint, HttpMethod.Get, "api/v1/info.json", ct).ConfigureAwait(false);
-        // Newer lite builds (e.g. gk7205v200 2.6.09.24-lite) dropped info.json
-        // entirely and answer 404 — same meaning as the HTML fallback below.
+
+        // Plenty of firmwares simply don't serve this path. Model and firmware are decoration next
+        // to config.json, so a missing endpoint must not take the whole panel down with it.
         if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            _logger.LogDebug("Majestic info.json not served by {Host}; skipping", endpoint.Host);
+            _logger.LogDebug("Majestic info.json for {Host} is not served (404); skipping", endpoint.Host);
             return new MajesticInfo(null, null, null, null);
         }
+
         await EnsureSuccessAsync(resp, ct).ConfigureAwait(false);
         var rawJson = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         // Some firmwares don't serve info.json and return the web UI's HTML
@@ -269,7 +271,13 @@ public sealed class MajesticHttpClient : IMajesticClient, IDisposable
         if ((int)resp.StatusCode == 401)
             throw new MajesticAuthException();
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        throw new MajesticHttpException((int)resp.StatusCode, body);
+        // Host and path both matter to whoever reads this: a 404 on /metrics is a firmware without
+        // Prometheus, a 404 on /api/v1/config.json usually means whatever is answering at that
+        // address is not the camera at all.
+        var request = resp.RequestMessage?.RequestUri is { } uri
+            ? $"{uri.Host}:{uri.Port}{uri.AbsolutePath}"
+            : null;
+        throw new MajesticHttpException((int)resp.StatusCode, body, request);
     }
 
     private static MajesticConfig ParseConfig(string rawJson, JsonElement root)
@@ -343,9 +351,18 @@ public sealed class MajesticHttpException : Exception
 {
     public int StatusCode { get; }
     public string Body { get; }
-    public MajesticHttpException(int statusCode, string body) : base($"Majestic returned HTTP {statusCode}")
+
+    /// <summary>What was asked for, when it is known. Part of the message: a 404 means very
+    /// different things depending on the path, and the panel shows this text verbatim.</summary>
+    public string? Request { get; }
+
+    public MajesticHttpException(int statusCode, string body, string? request = null)
+        : base(request is null
+            ? $"Majestic returned HTTP {statusCode}"
+            : $"Majestic returned HTTP {statusCode} for {request}")
     {
         StatusCode = statusCode;
         Body = body;
+        Request = request;
     }
 }

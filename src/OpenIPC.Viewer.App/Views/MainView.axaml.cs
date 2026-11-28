@@ -85,6 +85,11 @@ public partial class MainView : UserControl
         // Edge-to-edge means the soft keyboard covers the page instead of resizing it away.
         _keyboardSub = Services.SoftKeyboardInset.Subscribe(_topLevel, ApplySafeArea);
         ApplySafeArea();
+
+        // Posted, so the DataContext a host assigns right after attaching has landed.
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => (DataContext as ViewModels.MainWindowViewModel)?.OnShellShown(),
+            Avalonia.Threading.DispatcherPriority.Background);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

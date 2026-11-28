@@ -35,11 +35,12 @@ public sealed class TrayIconService : IDisposable
         if (_tray is not null)
             return;
 
+        // White-label (Phase 19.4): follow the branded icon/name when present.
         _tray = new TrayIcon
         {
-            Icon = new WindowIcon(AssetLoader.Open(
+            Icon = Branding.Instance.Icon ?? new WindowIcon(AssetLoader.Open(
                 new Uri("avares://OpenIPC.Viewer.App/Assets/openipc-logo.png"))),
-            ToolTipText = "OpenIPC Viewer",
+            ToolTipText = Branding.Instance.AppName,
             Menu = BuildMenu(),
         };
         _tray.Clicked += OnTrayClicked;

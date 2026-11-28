@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using OpenIPC.Viewer.App.Services;
 using OpenIPC.Viewer.App.ViewModels;
+using OpenIPC.Viewer.Core.Access;
 using OpenIPC.Viewer.Core.Events;
 using OpenIPC.Viewer.Core.Majestic;
 using OpenIPC.Viewer.Core.Onvif;
@@ -45,11 +46,33 @@ public static class SharedComposition
         services.AddSingleton<IRecordingRepository, SqliteRecordingRepository>();
         services.AddSingleton<IEventRepository, SqliteEventRepository>();
         services.AddSingleton<ISnapshotRepository, SqliteSnapshotRepository>();
+        services.AddSingleton<ICameraActionRepository, SqliteCameraActionRepository>();
+
+        // Access config (interim RBAC, private). The session is the per-run
+        // "who's signed in" — unrestricted by default, so installs without an
+        // access.ovac are unaffected. The service reads/writes that file; it
+        // holds the unlocked key after sign-in, hence a singleton. Registered
+        // before the domain services so CameraDirectoryService gets the session.
+        services.AddSingleton<ICurrentUserSession, CurrentUserSession>();
+        // UI-bindable view over the session (action-gating, signed-in banner).
+        services.AddSingleton<AccessGate>();
+        // Simple/advanced interface mode (pinned to simple for governed non-managers).
+        services.AddSingleton<UiModeGate>();
+        services.AddSingleton<IAccessConfigService>(sp =>
+        {
+            var fs = sp.GetRequiredService<IFileSystem>();
+            return new OpenIPC.Viewer.Infrastructure.Access.AccessConfigService(
+                Path.Combine(fs.AppDataDir.FullName, "access.ovac"));
+        });
 
         // Domain services
         services.AddSingleton<CameraDirectoryService>();
         services.AddSingleton<ICameraCredentialsProvider>(sp => sp.GetRequiredService<CameraDirectoryService>());
+        services.AddSingleton<ISshEndpointResolver>(sp => sp.GetRequiredService<CameraDirectoryService>());
         services.AddSingleton<IReachabilityProbe, TcpReachabilityProbe>();
+        // Camera actions: run a user-defined SSH command on one or many cameras
+        // (Live grid action bar + single-camera view).
+        services.AddSingleton<ICameraActionRunner, CameraActionRunner>();
         // Process-wide status merge point — grid sessions write, library + Health read.
         services.AddSingleton<OpenIPC.Viewer.Core.Status.CameraStatusRegistry>();
 
@@ -60,6 +83,10 @@ public static class SharedComposition
         // Cheap HTTP still grab (no decoder) — powers the grid "stills" mode and
         // the timelapse archive.
         services.AddSingleton<ISnapshotFrameSource, OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>();
+        // Timelapse (private): no-op fallback so the interface resolves on mobile;
+        // the desktop head overrides with the ffmpeg-backed service.
+        services.TryAddSingleton<OpenIPC.Viewer.Core.Timelapse.ITimelapseService,
+            OpenIPC.Viewer.Core.Timelapse.NullTimelapseService>();
 
         // Video
         services.AddSingleton<IVideoEngine, OpenIPC.Viewer.Video.FfmpegVideoEngine>();
@@ -136,6 +163,93 @@ public static class SharedComposition
         // Majestic HTTP
         services.AddSingleton<IMajesticClient, MajesticHttpClient>();
         services.AddSingleton<IMajesticConfigSchema, MajesticConfigSchema>();
+
+        // Streq cloud (Phase 18): typed client over the coordinator REST API.
+        // Owns its own HttpClient (single coordinator, long-lived) like the
+        // Majestic client; base URL + bearer are read from ISecretsStore per call
+        // so Settings → Streq changes apply without a restart.
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.IStreqClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Streq.StreqClient(
+                new System.Net.Http.HttpClient(),
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Streq.StreqClient>>()));
+        // Remote-access path resolution (B1+B2): relay provider + LAN→relay→offline
+        // router. Registered via factory so the router's optional ctor args
+        // (cache TTL / clock) stay at their defaults.
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessProvider,
+            OpenIPC.Viewer.Infrastructure.Streq.CloudRelayProvider>();
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Streq.RemoteAccessRouter(
+                sp.GetRequiredService<IReachabilityProbe>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessProvider>(),
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Streq.RemoteAccessRouter>>(),
+                lanCacheTtl: null,
+                now: null,
+                tunnel: sp.GetRequiredService<OpenIPC.Viewer.Core.RemoteAccess.ICameraTunnel>(),
+                keys: sp.GetRequiredService<OpenIPC.Viewer.Core.Streq.INodeKeyGuard>()));
+        // E0.3: the first key the cloud claims for a camera's node is pinned, and a different one
+        // later stops the cloud paths until the person decides — through the same confirm dialog the
+        // SSH host keys use. Pins live in their own file, apart from the secrets, and survive sign-out.
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.INodeKeyStore,
+            OpenIPC.Viewer.Infrastructure.Streq.JsonFileNodeKeyStore>();
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.INodeKeyPrompt, DialogNodeKeyPrompt>();
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.INodeKeyGuard>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Streq.NodeKeyGuard(
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Streq.IStreqClient>(),
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Streq.INodeKeyStore>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Streq.INodeKeyPrompt>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<
+                    OpenIPC.Viewer.Infrastructure.Streq.NodeKeyGuard>>()));
+        // B4 enrollment: mint tokens + bind camera↔nodeId (coordinator-side parts).
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment,
+            OpenIPC.Viewer.Infrastructure.Streq.RemoteAccessEnrollment>();
+        // The account's cameras in the list without anyone adding them: imported from GET /nodes on
+        // start, on sign-in and on a timer, and taken away again on sign-out.
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.ICloudCameraSync>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Streq.CloudCameraSync(
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Streq.IStreqClient>(),
+                sp.GetRequiredService<ICameraRepository>(),
+                sp.GetRequiredService<CameraDirectoryService>(),
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<
+                    OpenIPC.Viewer.Infrastructure.Streq.CloudCameraSync>>(),
+                nameFor: tag => string.Format(
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    Localizer.Instance["Streq.CloudCameraNameFormat"], tag)));
+        services.AddSingleton<CloudCameraSyncService>();
+
+        // Cloud alerts on a phone that is not running the app: the platform's push pipe (Android:
+        // a UnifiedPush distributor, registered by the head; elsewhere none) and keeping the cloud's
+        // notification service told where this install's pushes go.
+        services.TryAddSingleton<OpenIPC.Viewer.Core.Streq.IPushTransport,
+            OpenIPC.Viewer.Core.Streq.NullPushTransport>();
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.IStreqPush,
+            OpenIPC.Viewer.Infrastructure.Streq.StreqPushRegistration>();
+        services.AddSingleton<CloudAlertService>();
+
+        // Управление вне локальной сети: сокет до одного порта камеры, отданный на loopback, чтобы
+        // весь код, который умеет только «хост и порт» — ONVIF, Majestic, SSH — работал без правок.
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.ICameraTunnel,
+            OpenIPC.Viewer.Infrastructure.Streq.CameraTunnelBroker>();
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Streq.CameraEndpointResolver(
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Services.IReachabilityProbe>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.RemoteAccess.ICameraTunnel>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<
+                    OpenIPC.Viewer.Infrastructure.Streq.CameraEndpointResolver>>(),
+                now: null,
+                keys: sp.GetRequiredService<OpenIPC.Viewer.Core.Streq.INodeKeyGuard>()));
+        // «Жива ли камера и как до неё дойти» — один вопрос для списков, которые рисуют статус до
+        // того, как по камере ткнули. TCP-проба по её собственному адресу отвечает на него только
+        // внутри локальной сети; снаружи камера за туннелем — живая и недостижимая одновременно.
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.ICameraReachability>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Streq.CameraReachabilityChecker(
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Services.IReachabilityProbe>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.RemoteAccess.ICameraTunnel>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<
+                    OpenIPC.Viewer.Infrastructure.Streq.CameraReachabilityChecker>>()));
 
         // SSH device suite (Phase 13): factory creates per-use sessions; the
         // SSH transport for majestic.yaml is the fallback when HTTP is off.
@@ -217,16 +331,19 @@ public static class SharedComposition
         });
 
         // UI services
+        services.AddSingleton<BrandingService>();
         services.AddSingleton<IDialogService, DialogService>();
         services.AddSingleton<SingleCameraPageFactory>();
         services.AddSingleton<RecordingPlayerPageFactory>();
         services.AddSingleton<CameraConnectService>();
         services.AddSingleton<CameraEditorFactory>();
+        services.AddSingleton<CloudCameraProbe>();
         services.AddSingleton<CameraEditService>();
         services.AddSingleton<DiscoveryDialogFactory>();
         services.AddSingleton<DiscoverySessionCache>();
         services.AddSingleton<FirmwareDialogFactory>();
         services.AddSingleton<ManageGroupsDialogFactory>();
+        services.AddSingleton<AccessConfigEditorFactory>();
         services.AddSingleton<SshTerminalFactory>();
         services.AddSingleton<FileManagerFactory>();
         services.AddSingleton<ImageViewerFactory>();
@@ -250,9 +367,12 @@ public static class SharedComposition
         services.AddSingleton<ConfigSyncService>();
         services.AddSingleton<CameraTransferService>();
 
+        // Signing in to the coordinator, screen-free.
+        services.AddSingleton<StreqSignIn>();
+
         // Update notifications (Phase 11.5). The feed comes from the build's UpdateFeed
-        // property — GitHub Releases by default, a latest.json manifest for builds published
-        // elsewhere, none for store builds — so UpdateService takes it nullable and goes quiet without one.
+        // property — GitHub by default, a latest.json URL when overridden, or none for
+        // store builds — so UpdateService takes it nullable and goes quiet without one.
         services.AddSingleton<OpenIPC.Viewer.Core.Updates.IUpdateDownloader>(sp =>
             new OpenIPC.Viewer.Infrastructure.Updates.UpdateDownloader(
                 // A full archive is ~200 MB; the user can cancel, so no overall timeout.
@@ -270,6 +390,9 @@ public static class SharedComposition
         // ViewModels — singletons so navigation preserves state across
         // sidebar/tab switches and messenger registrations stay alive.
         services.AddSingleton<MainWindowViewModel>();
+        // Login gate (access-config) — transient so each sign-in screen starts
+        // fresh. Only shown when an access.ovac is present.
+        services.AddTransient<LoginViewModel>();
         services.AddSingleton<GridPageViewModel>();
         services.AddSingleton<CameraLibraryPageViewModel>();
         services.AddSingleton<ArchiveCalendarViewModel>();
@@ -279,6 +402,7 @@ public static class SharedComposition
         services.AddSingleton<AnalyticsPageViewModel>();
         services.AddSingleton<NotificationSettingsViewModel>();
         services.AddSingleton<SettingsPageViewModel>();
+        services.AddSingleton<MorePageViewModel>();
 
         return services;
     }

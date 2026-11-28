@@ -29,6 +29,15 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
     private readonly SshTerminalFactory _terminalFactory;
     private readonly FileManagerFactory _fileManagerFactory;
     private readonly FirmwareDialogFactory _firmwareFactory;
+    private readonly OpenIPC.Viewer.Core.Timelapse.ITimelapseService _timelapse;
+    private readonly OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource _snapshots;
+
+    // Gates the per-row timelapse controls (desktop-only / private feature).
+    public bool IsTimelapseSupported => _timelapse.IsSupported;
+
+    // Camera management (add/edit/delete) is gated on the Manage permission when
+    // an access.ovac governs the run; unrestricted installs keep full access.
+    public AccessGate Access { get; }
     private readonly ILogger<CameraLibraryPageViewModel> _logger;
 
     public string Title => Localizer.Instance["Library.Title"];
@@ -50,7 +59,8 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
 
     private readonly UserSettingsService _userSettings;
     private readonly IDiscoveryService _discovery;
-    private readonly IReachabilityProbe _reachability;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraReachability _reachability;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints _endpoints;
     private readonly CameraStatusRegistry _statusRegistry;
     private readonly ManageGroupsDialogFactory _manageGroupsFactory;
     private bool _autoScanRanThisSession;
@@ -64,6 +74,9 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
 
     // Every layout, for the row menu's "Layouts ▸" submenu.
     public IReadOnlyList<GridLayout> AllLayouts => _allLayouts;
+
+    // Simple mode hides the device tools on each row (web UI, SSH, device, timelapse).
+    public UiModeGate Ui { get; }
 
     // --- Filters ------------------------------------------------------------
     // Rows are built once per load; group / search / status only re-slice them
@@ -175,13 +188,19 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         FirmwareDialogFactory firmwareFactory,
         UserSettingsService userSettings,
         IDiscoveryService discovery,
-        IReachabilityProbe reachability,
+        OpenIPC.Viewer.Core.RemoteAccess.ICameraReachability reachability,
+        OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints endpoints,
+        UiModeGate uiMode,
         CameraStatusRegistry statusRegistry,
         ILayoutRepository layouts,
         CameraEditService editService,
+        AccessGate accessGate,
+        OpenIPC.Viewer.Core.Timelapse.ITimelapseService timelapse,
+        OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource snapshots,
         ILogger<CameraLibraryPageViewModel> logger)
     {
         _directory = directory;
+        _snapshots = snapshots;
         _dialogs = dialogs;
         _editorFactory = editorFactory;
         _discoveryFactory = discoveryFactory;
@@ -192,7 +211,11 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         _userSettings = userSettings;
         _discovery = discovery;
         _reachability = reachability;
+        _endpoints = endpoints;
+        Ui = uiMode;
         _statusRegistry = statusRegistry;
+        Access = accessGate;
+        _timelapse = timelapse;
         _layouts = layouts;
         _editService = editService;
         _logger = logger;
@@ -258,6 +281,10 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         // delete all cameras.
         if (Cameras.Count == 0 && !_userSettings.Current.WelcomeShown)
             await ShowWelcomeAsync().ConfigureAwait(true);
+        // Upgraded from a build without simple mode: it was kept advanced, offer
+        // the switch once. Governed non-managers are pinned to simple anyway.
+        else if (_userSettings.NeedsUiModePrompt && Access.CanManage)
+            await OfferSimpleModeAsync().ConfigureAwait(true);
 
         if (_userSettings.Current.AutoScanLanOnStartup && !_autoScanRanThisSession)
             _ = MaybeAutoScanAsync();
@@ -302,6 +329,16 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         {
             _logger.LogWarning(ex, "Auto-scan failed");
         }
+    }
+
+    private async Task OfferSimpleModeAsync()
+    {
+        var simple = await _dialogs.ConfirmAsync(
+            Localizer.Instance["Settings.Mode.PromptTitle"],
+            Localizer.Instance["Settings.Mode.PromptMessage"],
+            Localizer.Instance["Settings.Mode.PromptSimple"],
+            Localizer.Instance["Settings.Mode.PromptKeep"]).ConfigureAwait(true);
+        await _userSettings.ChooseUiModeAsync(advanced: !simple).ConfigureAwait(true);
     }
 
     private async Task ShowWelcomeAsync()
@@ -358,6 +395,8 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         {
             var row = new CameraRowViewModel(camera, _directory, _reachability, _statusRegistry, _logger)
             {
+                Timelapse = _timelapse,
+                Snapshots = _snapshots,
                 GroupName = camera.GroupId is { } gid && _groupNames.TryGetValue(gid, out var name) ? name : null,
             };
             // Seed from whatever the registry already knows (e.g. a live grid session).
@@ -491,6 +530,13 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         foreach (var row in rows)
             tasks.Add(row.RefreshReachabilityAsync(CancellationToken.None));
         await Task.WhenAll(tasks).ConfigureAwait(true);
+
+        // Thumbnails only after the probe: pulling a still off a camera that is
+        // not answering just burns the HTTP timeout on every row at once.
+        var thumbs = new System.Collections.Generic.List<Task>(rows.Count);
+        foreach (var row in rows)
+            thumbs.Add(row.RefreshThumbnailAsync(CancellationToken.None));
+        await Task.WhenAll(thumbs).ConfigureAwait(true);
     }
 
     [RelayCommand]
@@ -687,9 +733,26 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
         if (row is null)
             return;
 
-        var url = row.Camera.WebInterfaceUrl;
+        // The camera's own address is only an address here at home. Away from it the browser has to
+        // be pointed at the loopback end of the tunnel — the same resolve the Majestic panel, ONVIF
+        // and SSH already do, so "Open web" stops being the one button that only works on the LAN.
+        var camera = row.Camera;
+        var url = camera.WebInterfaceUrl;
+        try
+        {
+            var at = await _endpoints
+                .ResolveAsync(camera, OpenIPC.Viewer.Core.RemoteAccess.TunnelService.Http, CancellationToken.None)
+                .ConfigureAwait(true);
+            url = at.Port == 80 ? $"http://{at.Host}" : $"http://{at.Host}:{at.Port}";
+        }
+        catch (Exception ex)
+        {
+            // Without a tunnel this is exactly what the button did before there was one.
+            _logger.LogInformation(ex, "No cloud route for {CameraId}; opening its LAN address.", camera.Id);
+        }
+
         if (!await _dialogs.OpenUrlAsync(url).ConfigureAwait(true))
-            _logger.LogWarning("Failed to open web interface for {CameraId} at {Url}", row.Camera.Id, url);
+            _logger.LogWarning("Failed to open web interface for {CameraId} at {Url}", camera.Id, url);
     }
 
     [RelayCommand]
@@ -705,7 +768,7 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
     // SSH — deleting or overwriting the wrong file can brick the device. The
     // button only shows once the shared "risky device tools" toggle (Settings →
     // Advanced) is on; that opt-in is the consent, so no per-open warning here.
-    public bool IsFileManagerEnabled => _userSettings.Current.RawConfigEditorEnabled;
+    public bool IsFileManagerEnabled => _userSettings.Current.RawConfigEditorEnabled && Ui.IsAdvanced;
 
     [RelayCommand]
     private async Task OpenFileManagerAsync(CameraRowViewModel? row)
@@ -723,6 +786,38 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
             return;
         var vm = _firmwareFactory.Create(row.Camera);
         await _dialogs.ShowFirmwareDialogAsync(vm).ConfigureAwait(true);
+    }
+
+    // Timelapse (private): start/stop periodic still capture for the camera.
+    [RelayCommand]
+    private async Task ToggleTimelapseAsync(CameraRowViewModel? row)
+    {
+        if (row is null || !_timelapse.IsSupported)
+            return;
+        if (_timelapse.IsCapturing(row.Camera.Id))
+            await _timelapse.StopCaptureAsync(row.Camera.Id).ConfigureAwait(true);
+        else
+            _timelapse.StartCapture(row.Camera, System.Math.Max(2, _userSettings.Current.GridStillsIntervalSeconds));
+        row.RefreshTimelapse();
+    }
+
+    // Assemble the camera's archived frames into an MP4 the user picks.
+    [RelayCommand]
+    private async Task MakeTimelapseVideoAsync(CameraRowViewModel? row)
+    {
+        if (row is null || !_timelapse.IsSupported || _timelapse.FrameCount(row.Camera.Id) == 0)
+            return;
+        try
+        {
+            await _dialogs
+                .SaveGeneratedFileAsync($"{row.Camera.Name}-timelapse.mp4", Localizer.Instance["Timelapse.SaveTitle"], "mp4",
+                    path => _timelapse.AssembleAsync(row.Camera.Id, 24, path, null, CancellationToken.None))
+                .ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Timelapse assembly failed for {Camera}", row.Camera.Name);
+        }
     }
 
     [RelayCommand]
@@ -764,21 +859,109 @@ public sealed partial class CameraLibraryPageViewModel : ViewModelBase, IRecipie
 
 public sealed partial class CameraRowViewModel : ViewModelBase
 {
-    // Probe timeout per camera. Kept short so a screen of offline cameras
-    // settles quickly — probes run in parallel, so this is the worst-case
-    // wait for the whole list, not a per-camera sum.
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
+    // Matches the thumbnail Border in CameraLibraryPage; decoding wider just
+    // wastes memory on a list that may hold dozens of rows.
+    private const int ThumbnailWidth = 144;
 
     private readonly CameraDirectoryService? _directory;
-    private readonly IReachabilityProbe? _reachability;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraReachability? _reachability;
     private readonly CameraStatusRegistry? _statusRegistry;
     private readonly ILogger? _logger;
 
     public Camera Camera { get; }
+
+    // Timelapse (private): set by the library VM after construction so the row
+    // reflects capture state without threading the service through every ctor.
+    public OpenIPC.Viewer.Core.Timelapse.ITimelapseService? Timelapse { get; set; }
+    public bool IsTimelapseSupported => Timelapse?.IsSupported ?? false;
+    public bool IsTimelapseCapturing => Timelapse?.IsCapturing(Camera.Id) ?? false;
+    public int TimelapseFrames => Timelapse?.FrameCount(Camera.Id) ?? 0;
+
+    // Snapshot source for the row thumbnail, handed over by the page (same
+    // pattern as Timelapse) so the row keeps its lightweight design-time ctors.
+    public OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource? Snapshots { get; set; }
+
+    // Live preview still. Null until a grab succeeds; the card shows its "cam"
+    // placeholder meanwhile, and keeps the last good frame if a later grab fails.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasThumbnail))]
+    private Avalonia.Media.Imaging.Bitmap? _thumbnail;
+
+    public bool HasThumbnail => Thumbnail is not null;
+
+    /// <summary>
+    /// Pulls a still (Majestic /image.jpg, else the ONVIF snapshot endpoint) and
+    /// decodes it into the row's thumbnail. Silent no-op for cameras that expose
+    /// neither, are offline, or reject the credentials — the placeholder stands.
+    /// </summary>
+    public async Task RefreshThumbnailAsync(CancellationToken ct)
+    {
+        // Path, not Status: the reachability check sets it before the registry has finished pushing
+        // the merged verdict back through the dispatcher, so this is the one that is already true by
+        // the time the page asks for stills. Offline means nobody answered on any route, and the
+        // grab would only spend an HTTP timeout finding that out a second time.
+        // No Supports() gate here, unlike the grid's stills mode: there it decides between stills
+        // and a live stream and has to be right, while here the worst a wrong guess costs is one
+        // request that comes back empty — and being right requires a flag the camera only sets
+        // after somebody has opened it.
+        if (Snapshots is null
+            || Path == OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Offline
+            || Status == CameraStatus.Offline)
+            return;
+
+        try
+        {
+            // Ask for the size the card draws, not the size the sensor has. On the LAN the
+            // difference is invisible; through the cloud it is the difference between a picture that
+            // arrives inside the grab timeout and one that does not.
+            var bytes = await Snapshots.GrabAsync(Camera, ct, ThumbnailWidth).ConfigureAwait(true);
+            if (bytes is not { Length: > 0 })
+                return;
+
+            using var stream = new System.IO.MemoryStream(bytes);
+            // Decode to the card's pixel width, not full resolution — a wall of
+            // 1080p bitmaps in memory for a list of thumbnails is not worth it.
+            var bitmap = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, ThumbnailWidth);
+            Thumbnail = bitmap;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Thumbnail grab failed for {Camera}", Camera.Name);
+        }
+    }
+
+    public void RefreshTimelapse()
+    {
+        OnPropertyChanged(nameof(IsTimelapseCapturing));
+        OnPropertyChanged(nameof(TimelapseFrames));
+    }
     public string Name => Camera.Name;
     public string HostAndPort => Camera.HttpPort == 80
         ? Camera.Host
         : $"{Camera.Host}:{Camera.HttpPort}";
+
+    // How the camera is being reached, as of the last check. Null until one has run.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsReachedThroughCloud))]
+    [NotifyPropertyChangedFor(nameof(SubtitleText))]
+    private OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath? _path;
+
+    public bool IsReachedThroughCloud =>
+        Path is OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Overlay
+             or OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Relay
+        // A camera imported from the cloud has only a placeholder for an address: showing it would
+        // put "node-….streq.invalid" under every such camera, before any check has even run.
+        || OpenIPC.Viewer.Core.Streq.CloudCameraAddress.IsCloudOnly(Camera.Host);
+
+    /// <summary>
+    /// The line under the camera's name. On this network it is the address we actually dial. Through
+    /// the cloud it is not: the stored address belongs to the camera's own network, which is not the
+    /// one this device is on — at best it is noise, at worst some neighbour's printer. So the route
+    /// takes its place, and the address stays where it is edited.
+    /// </summary>
+    public string SubtitleText => IsReachedThroughCloud
+        ? Localizer.Instance["Common.ViaCloud"]
+        : HostAndPort;
 
     public string? GroupName { get; init; }
     public bool HasGroup => !string.IsNullOrEmpty(GroupName);
@@ -824,7 +1007,7 @@ public sealed partial class CameraRowViewModel : ViewModelBase
     public CameraRowViewModel(Camera camera, CameraDirectoryService? directory, ILogger? logger)
         : this(camera, directory, null, null, logger) { }
 
-    public CameraRowViewModel(Camera camera, CameraDirectoryService? directory, IReachabilityProbe? reachability, CameraStatusRegistry? statusRegistry, ILogger? logger)
+    public CameraRowViewModel(Camera camera, CameraDirectoryService? directory, OpenIPC.Viewer.Core.RemoteAccess.ICameraReachability? reachability, CameraStatusRegistry? statusRegistry, ILogger? logger)
     {
         Camera = camera;
         _directory = directory;
@@ -834,9 +1017,10 @@ public sealed partial class CameraRowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// TCP-probes the camera's RTSP port and reports it into the registry; the
-    /// merged verdict comes back via the page's Changed handler. With no registry
-    /// (design-time) it sets <see cref="Status"/> directly.
+    /// Asks whether the camera answers — on this network or through the cloud — and reports it into
+    /// the registry; the merged verdict comes back via the page's Changed handler. With no registry
+    /// (design-time) it sets <see cref="Status"/> directly. The route it found is kept on the row:
+    /// it is what the card shows instead of an address that means nothing from here.
     /// </summary>
     public async Task RefreshReachabilityAsync(CancellationToken ct)
     {
@@ -846,14 +1030,13 @@ public sealed partial class CameraRowViewModel : ViewModelBase
         _statusRegistry?.ReportReachability(Camera.Id, null, probeInFlight: true);
         if (_statusRegistry is null) Status = CameraStatus.Connecting;
 
-        var reachable = await _reachability
-            .ProbeAsync(Camera, ProbeTimeout, ct, _logger)
-            .ConfigureAwait(true);
+        var reach = await _reachability.CheckAsync(Camera, ct).ConfigureAwait(true);
+        Path = reach.Path;
 
         if (_statusRegistry is null)
-            Status = reachable ? CameraStatus.Online : CameraStatus.Offline;
+            Status = reach.Reachable ? CameraStatus.Online : CameraStatus.Offline;
         else
-            _statusRegistry.ReportReachability(Camera.Id, reachable);
+            _statusRegistry.ReportReachability(Camera.Id, reach.Reachable);
     }
 }
 

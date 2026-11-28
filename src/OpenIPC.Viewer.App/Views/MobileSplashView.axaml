@@ -21,7 +21,7 @@
   <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="20">
     <controls:SplashAperture Width="96" Height="96" HorizontalAlignment="Center" />
     <StackPanel Spacing="6">
-      <TextBlock Text="OpenIPC Viewer"
+      <TextBlock Text="{Binding AppNameShort, Source={x:Static svc:Branding.Instance}}"
                  FontSize="22" FontWeight="SemiBold"
                  HorizontalAlignment="Center"
                  Foreground="{StaticResource TextPrimaryBrush}" />

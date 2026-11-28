@@ -6,11 +6,18 @@
              x:DataType="vm:MainWindowViewModel"
              Background="{StaticResource Bg2Brush}">
 
+  <!--
+    Four labelled tabs plus a "More" menu. Six tabs did not fit a phone strip —
+    "Записи"/"События"/"Настройки" all rendered clipped mid-word — so the two
+    least-used destinations (AI, Settings) moved onto a full More screen reached
+    from the right-hand tab, the pattern messengers use for their overflow tab.
+    The desktop sidebar still lists all six; only this strip overflows.
+  -->
   <Border BorderBrush="{StaticResource BorderWeakBrush}"
           BorderThickness="0,1,0,0"
           Padding="8,4">
 
-    <UniformGrid Rows="1" Columns="6">
+    <UniformGrid Rows="1" Columns="5">
 
       <RadioButton Classes="bottomnav" GroupName="MobileNav"
                    IsChecked="{Binding IsLiveSelected, Mode=OneWay}"
@@ -48,23 +55,18 @@
           <TextBlock Text="{Binding [Nav.Events], Source={x:Static svc:Localizer.Instance}}" HorizontalAlignment="Center" />
         </StackPanel>
       </RadioButton>
+
+      <!-- Overflow tab. Navigates to a real screen rather than dropping a
+           flyout: a menu anchored to a 60px strip is a poor tap target and
+           leaves the user unsure where they are. Stays lit both on the More
+           screen and on whichever page was opened from it. -->
       <RadioButton Classes="bottomnav" GroupName="MobileNav"
-                   IsChecked="{Binding IsAnalyticsSelected, Mode=OneWay}"
+                   IsChecked="{Binding IsMoreSelected, Mode=OneWay}"
                    Command="{Binding NavigateCommand}"
-                   CommandParameter="analytics">
-        <StackPanel Spacing="3" HorizontalAlignment="Center">
-          <Path Classes="lucide" Data="{StaticResource IconRadar}"
-                Stroke="{StaticResource TextPrimaryBrush}" Width="18" Height="18" HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding [Nav.Analytics], Source={x:Static svc:Localizer.Instance}}" HorizontalAlignment="Center" />
-        </StackPanel>
-      </RadioButton>
-      <RadioButton Classes="bottomnav" GroupName="MobileNav"
-                   IsChecked="{Binding IsSettingsSelected, Mode=OneWay}"
-                   Command="{Binding NavigateCommand}"
-                   CommandParameter="settings">
+                   CommandParameter="more">
         <StackPanel Spacing="3" HorizontalAlignment="Center">
           <PathIcon Data="{StaticResource IconSettings}" Width="18" Height="18" HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding [Nav.Settings], Source={x:Static svc:Localizer.Instance}}" HorizontalAlignment="Center" />
+          <TextBlock Text="{Binding [Nav.More], Source={x:Static svc:Localizer.Instance}}" HorizontalAlignment="Center" />
         </StackPanel>
       </RadioButton>
 

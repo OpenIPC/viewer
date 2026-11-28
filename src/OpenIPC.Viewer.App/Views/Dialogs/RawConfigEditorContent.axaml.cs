@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -11,6 +12,8 @@ public sealed partial class RawConfigEditorContent : UserControl
 {
     private readonly TaskCompletionSource<string?> _tcs = new();
     private readonly TextEditor _editor;
+    // Non-null on Android/iOS, where the plain TextBox stands in for AvaloniaEdit.
+    private readonly TextBox? _mobileEditor;
     private bool _validateJson = true;
 
     public Task<string?> Completion => _tcs.Task;
@@ -21,6 +24,15 @@ public sealed partial class RawConfigEditorContent : UserControl
 
         _editor = this.FindControl<TextEditor>("Editor")!;
         _editor.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("Json");
+
+        // See the XAML: AvaloniaEdit's soft-keyboard backspace deletes forward on Android, which
+        // silently eats the config while you edit it. Swap in the plain TextBox there.
+        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            _mobileEditor = this.FindControl<TextBox>("MobileEditor")!;
+            _mobileEditor.IsVisible = true;
+            _editor.IsVisible = false;
+        }
         var apply = this.FindControl<Button>("ApplyButton")!;
         var cancel = this.FindControl<Button>("CancelButton")!;
         var error = this.FindControl<TextBlock>("ErrorBlock")!;
@@ -35,7 +47,7 @@ public sealed partial class RawConfigEditorContent : UserControl
             {
                 try
                 {
-                    using var _ = JsonDocument.Parse(_editor.Text);
+                    using var _ = JsonDocument.Parse(EditorText);
                 }
                 catch (JsonException ex)
                 {
@@ -44,11 +56,19 @@ public sealed partial class RawConfigEditorContent : UserControl
                     return;
                 }
             }
-            _tcs.TrySetResult(_editor.Text);
+            _tcs.TrySetResult(EditorText);
         };
     }
 
-    public void SetInitialText(string text) => _editor.Text = text;
+    private string EditorText => _mobileEditor is not null ? _mobileEditor.Text ?? "" : _editor.Text;
+
+    public void SetInitialText(string text)
+    {
+        if (_mobileEditor is not null)
+            _mobileEditor.Text = text;
+        else
+            _editor.Text = text;
+    }
 
     // When false, the editor holds YAML (majestic.yaml over SSH): skip the JSON
     // validation gate and drop the JSON syntax highlighting.

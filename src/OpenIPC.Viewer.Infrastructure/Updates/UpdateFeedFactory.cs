@@ -4,8 +4,8 @@ using OpenIPC.Viewer.Core.Updates;
 namespace OpenIPC.Viewer.Infrastructure.Updates;
 
 // Picks the update feed this build was made for. The choice is the UpdateFeed MSBuild property
-// (Directory.Build.props), stamped into every assembly as metadata, so builds for different
-// distribution channels differ by one property instead of by code:
+// (Directory.Build.props), stamped into every assembly as metadata, so builds can switch feeds
+// via one property instead of code changes:
 //   github:<owner>/<repo>       → GitHub Releases
 //   https://…/latest.json       → a release manifest on a web server
 //   none                        → no update checks (F-Droid and other store builds)

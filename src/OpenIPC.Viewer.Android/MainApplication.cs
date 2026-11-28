@@ -30,6 +30,17 @@ public sealed class MainApplication : AvaloniaAndroidApplication<App.App>
 
     public override void OnCreate()
     {
+        // Android kills the process for any managed exception that reaches the Java boundary —
+        // which is how a dropped VPN or a camera that stopped answering mid-request ended up
+        // showing the system's "app has stopped" dialog. Marking it handled keeps the app up;
+        // the stack still goes to logcat and to the app's own log file (CrashGuard).
+        AndroidEnvironment.UnhandledExceptionRaiser += (_, e) =>
+        {
+            Log.Error(Tag, Java.Lang.Throwable.FromException(e.Exception), "Unhandled exception");
+            OpenIPC.Viewer.App.Services.CrashGuard.Report(e.Exception, "android");
+            e.Handled = true;
+        };
+
         try
         {
             var services = Composition.Build(this);

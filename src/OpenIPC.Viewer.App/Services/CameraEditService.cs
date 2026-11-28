@@ -14,18 +14,21 @@ public sealed class CameraEditService
     private readonly CameraEditorFactory _editorFactory;
     private readonly IDialogService _dialogs;
     private readonly CameraDirectoryService _directory;
+    private readonly CloudCameraProbe? _cloudProbe;
     private readonly ILogger<CameraEditService> _logger;
 
     public CameraEditService(
         CameraEditorFactory editorFactory,
         IDialogService dialogs,
         CameraDirectoryService directory,
-        ILogger<CameraEditService> logger)
+        ILogger<CameraEditService> logger,
+        CloudCameraProbe? cloudProbe = null)
     {
         _editorFactory = editorFactory;
         _dialogs = dialogs;
         _directory = directory;
         _logger = logger;
+        _cloudProbe = cloudProbe;
     }
 
     // True when the camera was changed and saved.
@@ -42,6 +45,12 @@ public sealed class CameraEditService
         {
             await _directory.UpdateAsync(camera.Id, req, CancellationToken.None).ConfigureAwait(true);
             await _directory.SaveDetectedAsync(camera.Id, result, CancellationToken.None).ConfigureAwait(true);
+
+            // A cloud camera's "Connect" dials a placeholder and learns nothing; with its login now
+            // saved, the tunnel can ask the camera itself what "Connect" would have.
+            if (result.Onvif is null
+                && await _directory.GetAsync(camera.Id, CancellationToken.None).ConfigureAwait(true) is { } saved)
+                _cloudProbe?.Start(saved, req.Credentials ?? creds);
             return true;
         }
         catch (Exception ex)

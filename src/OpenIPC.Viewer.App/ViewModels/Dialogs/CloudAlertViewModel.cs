@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using Microsoft.Extensions.Logging;
+using OpenIPC.Viewer.App.Messages;
+using OpenIPC.Viewer.App.Services;
+using OpenIPC.Viewer.Core.Entities;
+using OpenIPC.Viewer.Core.Services;
+using OpenIPC.Viewer.Core.Streq;
+
+namespace OpenIPC.Viewer.App.ViewModels.Dialogs;
+
+/// <summary>
+/// What opens when somebody taps a cloud alert: the frame the detector found a person or a car in,
+/// and the camera's other events of the last day, each with its own frame.
+/// </summary>
+/// <remarks>
+/// The frame is fetched here, with this app's own session — it never rides in the push, so a
+/// distributor or a lock screen never holds it. A 403 means the grant behind the alert is gone, and
+/// the sheet says so rather than showing a broken picture.
+/// </remarks>
+public sealed partial class CloudAlertViewModel : ViewModelBase
+{
+    private static readonly TimeSpan EventWindow = TimeSpan.FromHours(24);
+
+    private readonly CloudAlert _alert;
+    private readonly IStreqClient _streq;
+    private readonly CameraDirectoryService _directory;
+    private readonly IRemoteAccessEnrollment _enrollment;
+    private readonly ILogger _logger;
+    private CancellationTokenSource? _snapshotLoad;
+    private CameraId? _camera;
+
+    public CloudAlertViewModel(
+        CloudAlert alert,
+        IStreqClient streq,
+        CameraDirectoryService directory,
+        IRemoteAccessEnrollment enrollment,
+        ILogger logger)
+    {
+        _alert = alert;
+        _streq = streq;
+        _directory = directory;
+        _enrollment = enrollment;
+        _logger = logger;
+    }
+
+    /// <summary>Raised when the sheet should close (after "Open camera").</summary>
+    public event Action? CloseRequested;
+
+    public string Title => _alert.Title;
+
+    public string? Body => _alert.Body;
+
+    public bool HasBody => !string.IsNullOrWhiteSpace(_alert.Body);
+
+    public string CameraName => _alert.NodeName ?? _alert.NodeId ?? "";
+
+    public string WhenText => FormatTime(_alert.At);
+
+    /// <summary>Only a detection has a frame and a history worth showing; the rest is just the text.</summary>
+    public bool HasNode => !string.IsNullOrEmpty(_alert.NodeId);
+
+    public ObservableCollection<CloudAlertEventRow> Events { get; } = new();
+
+    [ObservableProperty] private Bitmap? _snapshot;
+    [ObservableProperty] private bool _isLoadingSnapshot;
+    [ObservableProperty] private string? _snapshotMessage;
+    [ObservableProperty] private string? _eventsMessage;
+
+    // Without a session the frame area already says "sign in"; the history saying it again adds nothing.
+    [ObservableProperty] private bool _showEvents = true;
+    [ObservableProperty] private CloudAlertEventRow? _selectedEvent;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(OpenCameraCommand))]
+    private bool _hasCamera;
+
+    public async Task LoadAsync(CancellationToken ct)
+    {
+        if (!HasNode)
+            return;
+
+        if (_alert.IsDetection)
+            _ = LoadSnapshotAsync(_alert.NodeEventId!);
+        else
+            SnapshotMessage = null;
+
+        await Task.WhenAll(LoadEventsAsync(ct), FindCameraAsync(ct)).ConfigureAwait(true);
+    }
+
+    partial void OnSelectedEventChanged(CloudAlertEventRow? value)
+    {
+        if (value is null)
+            return;
+        if (value.HasSnapshot)
+            _ = LoadSnapshotAsync(value.Id);
+        else
+        {
+            _snapshotLoad?.Cancel();
+            Snapshot = null;
+            IsLoadingSnapshot = false;
+            SnapshotMessage = Localizer.Instance["CloudAlert.NoFrame"];
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasCamera))]
+    private void OpenCamera()
+    {
+        if (_camera is not { } id)
+            return;
+        CloseRequested?.Invoke();
+        WeakReferenceMessenger.Default.Send(new OpenCameraMessage(id));
+    }
+
+    private async Task LoadSnapshotAsync(string eventId)
+    {
+        _snapshotLoad?.Cancel();
+        var cts = _snapshotLoad = new CancellationTokenSource();
+        IsLoadingSnapshot = true;
+        SnapshotMessage = null;
+        try
+        {
+            var bytes = await _streq.GetEventSnapshotAsync(_alert.NodeId!, eventId, cts.Token).ConfigureAwait(true);
+            if (cts.IsCancellationRequested)
+                return;
+            Snapshot = Decode(bytes);
+            if (Snapshot is null)
+                SnapshotMessage = Localizer.Instance["CloudAlert.FrameUnreadable"];
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation(ex, "Cloud event snapshot {EventId} unavailable", eventId);
+            if (cts.IsCancellationRequested)
+                return;
+            Snapshot = null;
+            SnapshotMessage = Describe(ex);
+        }
+        finally
+        {
+            if (!cts.IsCancellationRequested)
+                IsLoadingSnapshot = false;
+        }
+    }
+
+    private async Task LoadEventsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var events = await _streq
+                .GetNodeEventsAsync(_alert.NodeId!, DateTimeOffset.UtcNow - EventWindow, ct)
+                .ConfigureAwait(true);
+            Events.Clear();
+            foreach (var e in events.OrderByDescending(e => e.StartedAt))
+                Events.Add(new CloudAlertEventRow(e.Id, FormatTime(e.StartedAt), DescribeLabels(e.Labels), e.HasSnapshot));
+            EventsMessage = Events.Count == 0 ? Localizer.Instance["CloudAlert.NoEvents"] : null;
+        }
+        catch (Exception ex) when (ex is StreqNotConfiguredException or StreqException { StatusCode: 401 })
+        {
+            ShowEvents = false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogInformation(ex, "Cloud events for {NodeId} unavailable", _alert.NodeId);
+            EventsMessage = Describe(ex);
+        }
+    }
+
+    // The node id is all the push knows; the camera in this app is whichever one is bound to it.
+    private async Task FindCameraAsync(CancellationToken ct)
+    {
+        try
+        {
+            foreach (var camera in await _directory.ListAsync(ct).ConfigureAwait(true))
+            {
+                var node = await _enrollment.GetBoundNodeIdAsync(camera.Id, ct).ConfigureAwait(true);
+                if (string.Equals(node, _alert.NodeId, StringComparison.Ordinal))
+                {
+                    _camera = camera.Id;
+                    HasCamera = true;
+                    return;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Looking up the camera for node {NodeId} failed", _alert.NodeId);
+        }
+    }
+
+    /// <summary>"person, vehicle" in the reader's language; empty labels say plain "motion".</summary>
+    public static string DescribeLabels(IReadOnlyList<string>? labels)
+    {
+        if (labels is null || labels.Count == 0)
+            return Localizer.Instance["CloudAlert.Label.motion"];
+        return string.Join(", ", labels.Select(l =>
+        {
+            var key = "CloudAlert.Label." + l.ToLowerInvariant();
+            var text = Localizer.Instance[key];
+            return text == key ? l : text;
+        }));
+    }
+
+    private static string FormatTime(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.Date == DateTime.Today
+            ? local.ToString("HH:mm:ss", CultureInfo.CurrentCulture)
+            : local.ToString("d MMM HH:mm", CultureInfo.CurrentCulture);
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        StreqException { StatusCode: 403 } => Localizer.Instance["CloudAlert.NoAccess"],
+        StreqException { StatusCode: 404 } => Localizer.Instance["CloudAlert.Gone"],
+        StreqException { StatusCode: 401 } or StreqNotConfiguredException => Localizer.Instance["CloudAlert.SignIn"],
+        _ => Localizer.Instance["CloudAlert.Offline"],
+    };
+
+    private static Bitmap? Decode(byte[] bytes)
+    {
+        try
+        {
+            using var ms = new MemoryStream(bytes);
+            return new Bitmap(ms);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>One line of the camera's recent events.</summary>
+public sealed record CloudAlertEventRow(string Id, string TimeText, string LabelsText, bool HasSnapshot);

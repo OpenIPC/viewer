@@ -16,6 +16,10 @@
   instead of at runtime.
   Build flavor: lgpl-shared (no GPL components; safe to redistribute alongside
   a closed-source app provided DLLs remain replaceable).
+
+  The release tag is pinned too. BtbN's `latest` is rolling and carries only the branches they
+  currently build: it dropped n7.1 when n8.1/n9.0 landed, and every download through it 404s.
+  Dated autobuild releases keep their assets, so both halves of the pin live here.
 #>
 [CmdletBinding()]
 param(
@@ -114,6 +118,14 @@ if (Test-Path $ffmpegExe) {
     Write-Host "  ffmpeg.exe"
 } else {
     Write-Warning "[fetch-ffmpeg] ffmpeg.exe not found in $($srcBin.FullName) — recording/export will fall back to PATH."
+}
+
+# ABI guard: an asset from another branch installs cleanly and then fails at the first decode
+# with "FFmpeg native libraries failed to load". Catch the wrong pin here instead.
+foreach ($dll in @("avcodec-61.dll", "avformat-61.dll", "avutil-59.dll")) {
+    if (-not (Test-Path (Join-Path $nativeDir $dll))) {
+        throw "[fetch-ffmpeg] $dll is missing — $AssetName is not an FFmpeg 7.1 build and FFmpeg.AutoGen 7.1.1 cannot load it. Check the pin."
+    }
 }
 
 Write-Host "[fetch-ffmpeg] done. $nativeDir contains $((Get-ChildItem $nativeDir -Filter '*.dll').Count) DLL(s) + ffmpeg.exe."

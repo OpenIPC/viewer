@@ -3,8 +3,9 @@
              xmlns:vm="using:OpenIPC.Viewer.App.ViewModels"
              xmlns:svc="using:OpenIPC.Viewer.App.Services"
              xmlns:conv="using:OpenIPC.Viewer.App.Converters"
-             xmlns:controls="using:OpenIPC.Viewer.App.Controls"
+             xmlns:views="using:OpenIPC.Viewer.App.Views"
              xmlns:b="using:OpenIPC.Viewer.App.Behaviors"
+             xmlns:controls="using:OpenIPC.Viewer.App.Controls"
              x:Class="OpenIPC.Viewer.App.Views.Pages.SettingsPage"
              x:DataType="vm:SettingsPageViewModel">
 
@@ -87,7 +88,122 @@
       <Setter Property="Padding" Value="0,4" />
       <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
+    <!-- The one action a section wants you to take, filled rather than outlined, so it reads as the
+         answer to "what do I do here" instead of as one option among equals. -->
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="14,7" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <!-- A secondary way out of the default path: looks like prose, not like a control. -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,2" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    </Style>
+    <!-- Cloud section. -->
+    <Style Selector="Border.cloud-card">
+      <Setter Property="Background" Value="{StaticResource Bg2Brush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderWeakBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="Border.pill">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="8,2" />
+    </Style>
+    <Style Selector="Border.pill TextBlock">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    </Style>
+    <Style Selector="Border.stat">
+      <Setter Property="Background" Value="{StaticResource Bg2Brush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderWeakBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,8" />
+    </Style>
+    <Style Selector="TextBlock.stat-value">
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.meta">
+      <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+      <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+    </Style>
+    <Style Selector="Button.icon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="MinWidth" Value="32" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Cloud camera list. Wide: the address has its own column; compact (the card under
+         ~560px): it moves under the name. -->
+    <Style Selector="Grid.compact :is(Control).wide-only">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector=":is(Control).compact-only">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.compact :is(Control).compact-only">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Border.cam-row">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.cam-row:pointerover">
+      <Setter Property="Background" Value="{StaticResource Bg3Brush}" />
+    </Style>
+    <!-- "Connect" on an unbound row shows on hover only; the row menu has it too, for touch. -->
+    <Style Selector="Border.cam-row Button.hover-act">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.cam-row:pointerover Button.hover-act">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="Button.group-header">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,6" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="ListBox.nodes">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.nodes ListBoxItem">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <!-- A picked node reads as chosen, not as a nav selection: tint + accent edge, text untouched. -->
+    <Style Selector="ListBox.nodes ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ListBox.nodes ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
+    </Style>
   </UserControl.Styles>
+
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="CloudSuccessTint" Color="{StaticResource Success}" Opacity="0.15" />
+    <SolidColorBrush x:Key="CloudWarningTint" Color="{StaticResource Warning}" Opacity="0.15" />
+  </UserControl.Resources>
 
   <Grid x:Name="RootGrid">
     <Grid.ColumnDefinitions>
@@ -104,9 +220,10 @@
                   HorizontalScrollBarVisibility="Disabled">
       <!-- ALL inset lives on the content, never on ScrollViewer.Padding: the
            padding is deducted from the viewport but never added to the extent,
-           so the content kept its full width and hung off the right edge, and
-           the last row could not be scrolled clear of the bottom. -->
-      <StackPanel Spacing="12" Margin="0,0,8,24">
+           so vertically the last row could not be scrolled into view and
+           horizontally the content kept its full width and hung off the right
+           edge, clipped by the window. -->
+      <StackPanel Spacing="12" Margin="0,0,8,32">
         <TextBlock Text="{Binding [Settings.Title], Source={x:Static svc:Localizer.Instance}}"
                    FontSize="{StaticResource FontSizeXl}"
                    FontWeight="SemiBold"
@@ -115,6 +232,16 @@
 
         <ListBox x:Name="SectionList" Classes="sections"
                  SelectedIndex="{Binding SelectedSectionIndex, Mode=TwoWay}">
+          <!-- Plain StackPanel, not the default VirtualizingStackPanel: when this list
+               is hidden and shown again (compact layout, back from a section) the
+               virtualizing panel re-realizes items that are their own containers by
+               setting IsVisible = true, which wipes the Ui.IsAdvanced binding and
+               brought every simple-mode-hidden row back. -->
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
           <ListBoxItem>
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Path Grid.Column="0" Classes="lucide tile-icon"
@@ -128,7 +255,7 @@
                     IsVisible="{Binding !IsWide}" />
             </Grid>
           </ListBoxItem>
-          <ListBoxItem>
+          <ListBoxItem IsVisible="{Binding Ui.IsAdvanced}">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Path Grid.Column="0" Classes="lucide tile-icon"
                     Data="{StaticResource IconVideo}"
@@ -154,7 +281,7 @@
                     IsVisible="{Binding !IsWide}" />
             </Grid>
           </ListBoxItem>
-          <ListBoxItem>
+          <ListBoxItem IsVisible="{Binding Ui.IsAdvanced}">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Path Grid.Column="0" Classes="lucide tile-icon"
                     Data="{StaticResource IconRadar}"
@@ -180,13 +307,39 @@
                     IsVisible="{Binding !IsWide}" />
             </Grid>
           </ListBoxItem>
-          <ListBoxItem>
+          <ListBoxItem IsVisible="{Binding Ui.IsAdvanced}">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Path Grid.Column="0" Classes="lucide tile-icon"
                     Data="{StaticResource IconTerminal}"
                     Margin="0,0,12,0" />
               <TextBlock Grid.Column="1"
                          Text="{Binding [Settings.Ssh], Source={x:Static svc:Localizer.Instance}}"
+                         VerticalAlignment="Center" />
+              <Path Grid.Column="2" Classes="lucide tile-chevron"
+                    Data="{StaticResource IconChevronRight}"
+                    IsVisible="{Binding !IsWide}" />
+            </Grid>
+          </ListBoxItem>
+          <ListBoxItem IsVisible="{Binding Ui.IsAdvanced}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Path Grid.Column="0" Classes="lucide tile-icon"
+                    Data="{StaticResource IconZap}"
+                    Margin="0,0,12,0" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding [Settings.Actions], Source={x:Static svc:Localizer.Instance}}"
+                         VerticalAlignment="Center" />
+              <Path Grid.Column="2" Classes="lucide tile-chevron"
+                    Data="{StaticResource IconChevronRight}"
+                    IsVisible="{Binding !IsWide}" />
+            </Grid>
+          </ListBoxItem>
+          <ListBoxItem>
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Path Grid.Column="0" Classes="lucide tile-icon"
+                    Data="{StaticResource IconCloud}"
+                    Margin="0,0,12,0" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding [Settings.Streq], Source={x:Static svc:Localizer.Instance}}"
                          VerticalAlignment="Center" />
               <Path Grid.Column="2" Classes="lucide tile-chevron"
                     Data="{StaticResource IconChevronRight}"
@@ -241,9 +394,11 @@
                   IsVisible="{Binding ShowDetail}"
                   Focusable="False"
                   HorizontalScrollBarVisibility="Disabled">
-      <!-- See the master pane above: every inset goes on the content, or combo
-           boxes and wrapped paragraphs run past the right edge on a phone. -->
-      <StackPanel Spacing="20" Margin="16,0,8,24">
+      <!-- See the master pane above: every inset goes on the content. The
+           16px left / 8px right used to sit on ScrollViewer.Padding, which is
+           what pushed combo boxes and wrapped paragraphs past the right edge on
+           a phone (Video, Discovery, SSH, Actions, Cloud, Advanced). -->
+      <StackPanel Spacing="20" Margin="16,0,8,32">
 
         <!-- Back link — narrow only -->
         <Button Classes="back-link"
@@ -311,10 +466,73 @@
                     IsVisible="{Binding IsDesktopPlatform}"
                     Content="{Binding [Settings.Appearance.CloseToTray], Source={x:Static svc:Localizer.Instance}}"
                     Foreground="{StaticResource TextPrimaryBrush}" />
+
+          <!-- Theme (Settings → Appearance). Applies on next launch. -->
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="field-label"
+                       Text="{Binding [Settings.Appearance.Theme], Source={x:Static svc:Localizer.Instance}}" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding ThemeOptions}"
+                      SelectedItem="{Binding Theme, Mode=TwoWay}"
+                      MinWidth="140">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding ., Converter={x:Static conv:ThemeNameConverter.Instance}}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+
+          <!-- Accent color: preset swatches + custom hex. -->
+          <StackPanel Spacing="8">
+            <TextBlock Classes="field-label"
+                       Text="{Binding [Settings.Appearance.Accent], Source={x:Static svc:Localizer.Instance}}" />
+            <ItemsControl ItemsSource="{Binding AccentPresets}" x:CompileBindings="False">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Width="28" Height="28" Margin="0,0,8,8" CornerRadius="14" Padding="0"
+                          Background="{Binding ., Converter={x:Static conv:HexToBrushConverter.Instance}}"
+                          BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                          Command="{Binding DataContext.SetAccentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                          CommandParameter="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBox Grid.Column="0"
+                       Text="{Binding AccentColor, Mode=TwoWay}"
+                       PlaceholderText="#5B6CD9"
+                       FontFamily="{StaticResource FontMono}" />
+              <Border Grid.Column="1" Width="32" Height="32" CornerRadius="6" Margin="8,0,0,0"
+                      BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                      Background="{Binding AccentColor, Converter={x:Static conv:HexToBrushConverter.Instance}}" />
+              <Button Grid.Column="2" Classes="outlined" Margin="8,0,0,0"
+                      Content="{Binding [Settings.Appearance.AccentReset], Source={x:Static svc:Localizer.Instance}}"
+                      Command="{Binding ClearAccentCommand}"
+                      IsVisible="{Binding HasCustomAccent}"
+                      Foreground="{StaticResource TextSecondaryBrush}" />
+            </Grid>
+          </StackPanel>
+
+          <TextBlock Text="{Binding [Settings.Appearance.RestartHint], Source={x:Static svc:Localizer.Instance}}"
+                     Foreground="{StaticResource TextTertiaryBrush}"
+                     FontSize="{StaticResource FontSizeSm}"
+                     TextWrapping="Wrap" />
         </StackPanel>
 
         <!-- Video -->
-        <StackPanel IsVisible="{Binding IsVideo}" Spacing="16">
+        <StackPanel Spacing="16">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="IsVideo" />
+              <Binding Path="Ui.IsAdvanced" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
           <StackPanel Orientation="Horizontal" Spacing="12">
             <Path Classes="lucide section-icon" Data="{StaticResource IconVideo}" />
             <TextBlock Classes="section-title"
@@ -409,11 +627,22 @@
                       Content="{Binding [Settings.Recording.Open], Source={x:Static svc:Localizer.Instance}}"
                       Command="{Binding OpenRecordingsDirectoryCommand}" />
             </WrapPanel>
+            <TextBlock Text="{Binding FolderStatus}"
+                       IsVisible="{Binding FolderStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       TextWrapping="Wrap" />
           </StackPanel>
         </StackPanel>
 
         <!-- Discovery -->
-        <StackPanel IsVisible="{Binding IsDiscovery}" Spacing="16">
+        <StackPanel Spacing="16">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="IsDiscovery" />
+              <Binding Path="Ui.IsAdvanced" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
           <StackPanel Orientation="Horizontal" Spacing="12">
             <Path Classes="lucide section-icon" Data="{StaticResource IconRadar}" />
             <TextBlock Classes="section-title"
@@ -463,7 +692,13 @@
         </StackPanel>
 
         <!-- SSH (Phase 13) -->
-        <StackPanel IsVisible="{Binding IsSsh}" Spacing="16">
+        <StackPanel Spacing="16">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="IsSsh" />
+              <Binding Path="Ui.IsAdvanced" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
           <StackPanel Orientation="Horizontal" Spacing="12">
             <Path Classes="lucide section-icon" Data="{StaticResource IconTerminal}" />
             <TextBlock Classes="section-title"
@@ -555,6 +790,626 @@
           </StackPanel>
         </StackPanel>
 
+        <!-- Actions (camera-actions feature) -->
+        <StackPanel Spacing="16">
+          <StackPanel.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="IsActions" />
+              <Binding Path="Ui.IsAdvanced" />
+            </MultiBinding>
+          </StackPanel.IsVisible>
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Path Classes="lucide section-icon" Data="{StaticResource IconZap}" />
+            <TextBlock Classes="section-title"
+                       Text="{Binding [Settings.Actions], Source={x:Static svc:Localizer.Instance}}" />
+          </StackPanel>
+
+          <TextBlock Foreground="{StaticResource TextSecondaryBrush}"
+                     TextWrapping="Wrap"
+                     Text="{Binding [Actions.SectionDescription], Source={x:Static svc:Localizer.Instance}}" />
+
+          <Button Classes="outlined"
+                  Content="{Binding [Actions.AddButton], Source={x:Static svc:Localizer.Instance}}"
+                  Command="{Binding BeginAddActionCommand}"
+                  HorizontalAlignment="Left" />
+
+          <!-- Existing actions -->
+          <TextBlock Text="{Binding [Actions.ListEmpty], Source={x:Static svc:Localizer.Instance}}"
+                     Foreground="{StaticResource TextTertiaryBrush}"
+                     FontSize="{StaticResource FontSizeSm}"
+                     TextWrapping="Wrap"
+                     IsVisible="{Binding !HasActions}" />
+
+          <ItemsControl ItemsSource="{Binding Actions}" x:CompileBindings="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Vertical" Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{StaticResource Bg2Brush}"
+                        BorderBrush="{StaticResource BorderWeakBrush}" BorderThickness="1"
+                        CornerRadius="8" Padding="12,8">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="{Binding Name}"
+                                 Foreground="{StaticResource TextPrimaryBrush}" FontWeight="Medium" />
+                      <TextBlock Text="{Binding Command}"
+                                 Foreground="{StaticResource TextSecondaryBrush}"
+                                 FontFamily="{StaticResource FontMono}" FontSize="11" />
+                      <TextBlock Text="{Binding ScopeLabel}"
+                                 Foreground="{StaticResource TextTertiaryBrush}" FontSize="11" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="outlined" Padding="8,6" Margin="0,0,6,0"
+                            Command="{Binding DataContext.BeginEditActionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding [Library.RowEdit], Source={x:Static svc:Localizer.Instance}}">
+                      <Path Classes="lucide" Data="{StaticResource IconEdit}"
+                            Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
+                    </Button>
+                    <Button Grid.Column="2" Classes="outlined" Padding="8,6"
+                            Command="{Binding DataContext.DeleteActionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding}"
+                            ToolTip.Tip="{Binding [Common.Delete], Source={x:Static svc:Localizer.Instance}}">
+                      <Path Classes="lucide" Data="{StaticResource IconClose}"
+                            Stroke="{StaticResource DangerBrush}" Width="14" Height="14" />
+                    </Button>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Inline editor -->
+          <Border IsVisible="{Binding IsEditingAction}"
+                  Background="{StaticResource Bg2Brush}"
+                  BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                  CornerRadius="8" Padding="14,12">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="field-label"
+                           Text="{Binding [Actions.Field.Name], Source={x:Static svc:Localizer.Instance}}" />
+                <TextBox Text="{Binding EditActionName, Mode=TwoWay}"
+                         PlaceholderText="{Binding [Actions.Placeholder.Name], Source={x:Static svc:Localizer.Instance}}" />
+              </StackPanel>
+              <StackPanel Spacing="4">
+                <TextBlock Classes="field-label"
+                           Text="{Binding [Actions.Field.Command], Source={x:Static svc:Localizer.Instance}}" />
+                <TextBox Text="{Binding EditActionCommand, Mode=TwoWay}"
+                         PlaceholderText="{Binding [Actions.Placeholder.Command], Source={x:Static svc:Localizer.Instance}}"
+                         FontFamily="{StaticResource FontMono}" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Classes="field-label"
+                           Text="{Binding [Actions.Field.Scope], Source={x:Static svc:Localizer.Instance}}" />
+                <ComboBox Grid.Column="1"
+                          ItemsSource="{Binding ActionScopeOptions}"
+                          SelectedItem="{Binding EditActionScope, Mode=TwoWay}"
+                          DisplayMemberBinding="{Binding Display}"
+                          MinWidth="200" />
+              </Grid>
+              <CheckBox IsChecked="{Binding EditActionRequireConfirmation}"
+                        Content="{Binding [Actions.Field.Confirm], Source={x:Static svc:Localizer.Instance}}"
+                        Foreground="{StaticResource TextPrimaryBrush}" />
+              <TextBlock Text="{Binding ActionEditError}"
+                         Foreground="{StaticResource DangerBrush}"
+                         FontSize="11"
+                         IsVisible="{Binding ActionEditError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Classes="outlined"
+                        Content="{Binding [Common.Cancel], Source={x:Static svc:Localizer.Instance}}"
+                        Command="{Binding CancelEditActionCommand}"
+                        Foreground="{StaticResource TextSecondaryBrush}" />
+                <Button Content="{Binding [Common.Save], Source={x:Static svc:Localizer.Instance}}"
+                        Command="{Binding SaveActionCommand}"
+                        Background="{StaticResource AccentBrush}" Foreground="White"
+                        CornerRadius="6" Padding="14,6" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Streq cloud (Phase 18). Signed out: the shared sign-in form in a card. Signed in: who,
+             whether the cloud answers, and a status row per camera — connecting one means picking
+             its node from the account, not typing an id. -->
+        <StackPanel IsVisible="{Binding IsStreq}" Spacing="16">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <Path Classes="lucide section-icon" Data="{StaticResource IconCloud}" />
+            <TextBlock Classes="section-title"
+                       Text="{Binding [Settings.Streq], Source={x:Static svc:Localizer.Instance}}" />
+          </StackPanel>
+
+          <TextBlock Foreground="{StaticResource TextSecondaryBrush}"
+                     TextWrapping="Wrap"
+                     Text="{Binding [Settings.Streq.Description], Source={x:Static svc:Localizer.Instance}}" />
+
+          <Border Classes="cloud-card" Padding="12,10" IsVisible="{Binding HasStreqNotice}">
+            <TextBlock Text="{Binding StreqNotice}" TextWrapping="Wrap"
+                       FontSize="{StaticResource FontSizeSm}"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+          </Border>
+
+          <!-- Signed out. The column caps the card at a form's width and keeps it left. -->
+          <Grid IsVisible="{Binding !StreqIsConnected}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" MaxWidth="480" />
+            </Grid.ColumnDefinitions>
+            <Border Classes="cloud-card">
+              <views:StreqSignInForm DataContext="{Binding StreqForm}" />
+            </Border>
+          </Grid>
+
+          <!-- Signed in. -->
+          <Grid IsVisible="{Binding StreqIsConnected}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" MaxWidth="680" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="12">
+
+              <!-- The account: who, whether the cloud answers, and what the plan is. -->
+              <Border Classes="cloud-card">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Border Width="40" Height="40" CornerRadius="20" VerticalAlignment="Top"
+                          Background="{StaticResource AccentTintBrush}">
+                    <TextBlock Text="{Binding StreqAccountInitial}"
+                               FontSize="{StaticResource FontSizeMd}" FontWeight="SemiBold"
+                               Foreground="{StaticResource AccentBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Margin="12,0" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StreqAccountName}"
+                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                    <WrapPanel ItemSpacing="6">
+                      <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                               Fill="{StaticResource SuccessBrush}" IsVisible="{Binding !StreqIsOffline}" />
+                      <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                               Fill="{StaticResource WarningBrush}" IsVisible="{Binding StreqIsOffline}" />
+                      <TextBlock Classes="meta" IsVisible="{Binding !StreqIsOffline}"
+                                 Text="{Binding [Settings.Streq.Online], Source={x:Static svc:Localizer.Instance}}" />
+                      <TextBlock Classes="meta" IsVisible="{Binding StreqIsOffline}"
+                                 Text="{Binding [Settings.Streq.Offline], Source={x:Static svc:Localizer.Instance}}" />
+                      <TextBlock Classes="meta" Text="·" />
+                      <TextBlock Classes="meta" FontFamily="{StaticResource FontMono}"
+                                 Text="{Binding StreqForm.ServerHost}" />
+                    </WrapPanel>
+                    <Panel IsVisible="{Binding HasStreqPlan}" HorizontalAlignment="Left" Margin="0,2,0,0">
+                      <Border Classes="pill" Background="{StaticResource AccentTintBrush}"
+                              IsVisible="{Binding !StreqPlanIsLapsed}">
+                        <TextBlock Text="{Binding StreqPlanText}" Foreground="{StaticResource AccentBrush}" />
+                      </Border>
+                      <Border Classes="pill" Background="{StaticResource CloudWarningTint}"
+                              IsVisible="{Binding StreqPlanIsLapsed}">
+                        <TextBlock Text="{Binding StreqPlanText}" Foreground="{StaticResource WarningBrush}" />
+                      </Border>
+                    </Panel>
+                  </StackPanel>
+                  <Button Grid.Column="2" Classes="outlined" VerticalAlignment="Top"
+                          Content="{Binding [Settings.Streq.SignOut], Source={x:Static svc:Localizer.Instance}}"
+                          Command="{Binding SignOutStreqCommand}"
+                          IsEnabled="{Binding !StreqIsBusy}"
+                          Foreground="{StaticResource TextSecondaryBrush}" />
+                </Grid>
+              </Border>
+
+              <!-- Offline is not signed out, and says so. -->
+              <Border IsVisible="{Binding StreqIsOffline}"
+                      Background="{StaticResource CloudWarningTint}"
+                      CornerRadius="8" Padding="12,10">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Path Classes="lucide" Data="{StaticResource IconCloudOff}"
+                        Stroke="{StaticResource WarningBrush}" Width="16" Height="16"
+                        VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Margin="10,0" TextWrapping="Wrap" VerticalAlignment="Center"
+                             FontSize="{StaticResource FontSizeSm}"
+                             Foreground="{StaticResource TextPrimaryBrush}"
+                             Text="{Binding [Settings.Streq.OfflineBanner], Source={x:Static svc:Localizer.Instance}}" />
+                  <Button Grid.Column="2" Classes="link" VerticalAlignment="Center"
+                          Foreground="{StaticResource AccentBrush}"
+                          IsEnabled="{Binding !StreqIsBusy}"
+                          Command="{Binding RetryStreqCommand}"
+                          Content="{Binding [Settings.Streq.Retry], Source={x:Static svc:Localizer.Instance}}" />
+                </Grid>
+              </Border>
+
+              <!-- The account's cameras, brought in by themselves: opt-in, and says what it costs. -->
+              <StackPanel Spacing="8">
+                <CheckBox IsChecked="{Binding CloudCameraSyncEnabled}"
+                          Content="{Binding [Settings.Streq.AutoImport], Source={x:Static svc:Localizer.Instance}}"
+                          Foreground="{StaticResource TextPrimaryBrush}" />
+                <Border Background="{StaticResource CloudWarningTint}" CornerRadius="8" Padding="12,10">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <Path Classes="lucide" Data="{StaticResource IconCloudOff}"
+                          Stroke="{StaticResource WarningBrush}" Width="16" Height="16"
+                          VerticalAlignment="Top" />
+                    <TextBlock Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSizeSm}"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               Text="{Binding [Settings.Streq.AutoImportWarning], Source={x:Static svc:Localizer.Instance}}" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+
+              <!-- Cloud alerts reaching this device while the app is closed (a phone with a push distributor). -->
+              <StackPanel Spacing="4" IsVisible="{Binding ShowPushStatus}">
+                <TextBlock FontWeight="SemiBold"
+                           Text="{Binding [Settings.Streq.Push.Title], Source={x:Static svc:Localizer.Instance}}" />
+                <TextBlock TextWrapping="Wrap"
+                           FontSize="{StaticResource FontSizeSm}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Text="{Binding PushStatusText}" />
+              </StackPanel>
+
+              <!-- Finding one camera out of many: search, then the status chips (which also count). -->
+              <StackPanel Spacing="8" IsVisible="{Binding StreqHasCameras}">
+                <TextBox Text="{Binding StreqSearchText, Mode=TwoWay}"
+                         PlaceholderText="{Binding [Settings.Streq.Search], Source={x:Static svc:Localizer.Instance}}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                           IsVisible="{Binding StreqShowStats}">
+                  <RadioButton Classes="chip" GroupName="StreqFilter" IsChecked="{Binding IsStreqFilterAll, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="{Binding [Settings.Streq.Filter.All], Source={x:Static svc:Localizer.Instance}}" />
+                      <TextBlock Text="{Binding StreqTotalCount}" Foreground="{StaticResource TextTertiaryBrush}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton Classes="chip" GroupName="StreqFilter" IsChecked="{Binding IsStreqFilterOffline, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7" Height="7" Fill="{StaticResource WarningBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding [Settings.Streq.Group.NodeOffline], Source={x:Static svc:Localizer.Instance}}" />
+                      <TextBlock Text="{Binding StreqOfflineCount}" Foreground="{StaticResource TextTertiaryBrush}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton Classes="chip" GroupName="StreqFilter" IsChecked="{Binding IsStreqFilterCloud, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7" Height="7" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding [Settings.Streq.Group.Cloud], Source={x:Static svc:Localizer.Instance}}" />
+                      <TextBlock Text="{Binding StreqCloudCount}" Foreground="{StaticResource TextTertiaryBrush}" />
+                    </StackPanel>
+                  </RadioButton>
+                  <RadioButton Classes="chip" GroupName="StreqFilter" IsChecked="{Binding IsStreqFilterDirect, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <Ellipse Width="7" Height="7" Fill="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding [Settings.Streq.Group.Direct], Source={x:Static svc:Localizer.Instance}}" />
+                      <TextBlock Text="{Binding StreqLanCount}" Foreground="{StaticResource TextTertiaryBrush}" />
+                    </StackPanel>
+                  </RadioButton>
+                </WrapPanel>
+              </StackPanel>
+
+              <!-- Cameras. -->
+              <Border Classes="cloud-card" Padding="12,6,12,8">
+                <Grid b:Adaptive.CompactBelow="560">
+                <StackPanel>
+                  <Grid ColumnDefinitions="*,Auto" Margin="4,4,0,4">
+                    <TextBlock Text="{Binding [Settings.Streq.Cameras], Source={x:Static svc:Localizer.Instance}}"
+                               FontWeight="SemiBold" VerticalAlignment="Center"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                    <Button Grid.Column="1" Classes="icon"
+                            ToolTip.Tip="{Binding [Settings.Streq.Refresh], Source={x:Static svc:Localizer.Instance}}"
+                            IsEnabled="{Binding !StreqIsBusy}"
+                            Command="{Binding RetryStreqCommand}">
+                      <Path Classes="lucide" Data="{StaticResource IconRefresh}"
+                            Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14" />
+                    </Button>
+                  </Grid>
+
+                  <TextBlock IsVisible="{Binding !StreqHasCameras}" Margin="0,0,0,10"
+                             Classes="meta" TextWrapping="Wrap"
+                             Text="{Binding [Settings.Streq.Cam.Empty], Source={x:Static svc:Localizer.Instance}}" />
+
+                  <TextBlock IsVisible="{Binding StreqNothingFound}" Margin="4,4,0,10"
+                             Classes="meta"
+                             Text="{Binding [Settings.Streq.Cam.NothingFound], Source={x:Static svc:Localizer.Instance}}" />
+
+                  <!-- Ticked cameras: connect them in one go. -->
+                  <Border IsVisible="{Binding HasStreqSelection}"
+                          Background="{StaticResource AccentTintBrush}"
+                          CornerRadius="8" Padding="12,8" Margin="0,0,0,8">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <TextBlock Text="{Binding StreqSelectionText}" VerticalAlignment="Center"
+                                 Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" />
+                      <Button Grid.Column="1" Classes="primary"
+                              Command="{Binding OpenStreqBulkCommand}"
+                              Content="{Binding [Settings.Streq.Bulk.Connect], Source={x:Static svc:Localizer.Instance}}" />
+                      <Button Grid.Column="2" Classes="link" Margin="12,0,0,0" VerticalAlignment="Center"
+                              Command="{Binding ClearStreqSelectionCommand}"
+                              Content="{Binding [Settings.Streq.Bulk.Clear], Source={x:Static svc:Localizer.Instance}}" />
+                    </Grid>
+                  </Border>
+
+                  <!-- A node per ticked camera. Asked, not guessed: the cloud does not know which node
+                       is which camera, and a wrong pair shows one camera under another's name. -->
+                  <Border IsVisible="{Binding IsStreqBulkOpen}"
+                          Background="{StaticResource Bg0Brush}"
+                          CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                    <StackPanel Spacing="10">
+                      <TextBlock Text="{Binding [Settings.Streq.Bulk.Title], Source={x:Static svc:Localizer.Instance}}" FontWeight="SemiBold"
+                                 Foreground="{StaticResource TextPrimaryBrush}" />
+                      <TextBlock Classes="meta" TextWrapping="Wrap"
+                                 Text="{Binding [Settings.Streq.Bulk.Hint], Source={x:Static svc:Localizer.Instance}}" />
+                      <ItemsControl ItemsSource="{Binding StreqBulkRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:StreqBulkBindRow">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                              <StackPanel VerticalAlignment="Center" Spacing="1" Margin="0,0,10,0">
+                                <TextBlock Text="{Binding Camera.Name}" TextTrimming="CharacterEllipsis"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock Classes="meta" Text="{Binding Camera.Host}"
+                                           FontFamily="{StaticResource FontMono}" />
+                                <TextBlock Text="{Binding Camera.Status}" IsVisible="{Binding Camera.HasStatus}"
+                                           FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
+                                           Foreground="{StaticResource DangerBrush}" />
+                              </StackPanel>
+                              <ComboBox Grid.Column="1" MinWidth="190" VerticalAlignment="Center"
+                                        ItemsSource="{Binding Options}"
+                                        SelectedItem="{Binding Node, Mode=TwoWay}"
+                                        PlaceholderText="{Binding [Settings.Streq.Bulk.PickNode], Source={x:Static svc:Localizer.Instance}}">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:StreqNodeOption">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                      <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                      <TextBlock Classes="meta" Text="{Binding StateText}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <WrapPanel ItemSpacing="8" LineSpacing="8">
+                        <Button Classes="primary"
+                                IsVisible="{Binding StreqBulkHasNodes}"
+                                IsEnabled="{Binding !StreqBulkBusy}"
+                                Command="{Binding BindStreqBulkCommand}"
+                                Content="{Binding [Settings.Streq.Bulk.Bind], Source={x:Static svc:Localizer.Instance}}" />
+                        <Button Classes="outlined"
+                                IsVisible="{Binding StreqBulkHasNodes}"
+                                Command="{Binding FillStreqBulkInOrderCommand}"
+                                Foreground="{StaticResource TextSecondaryBrush}"
+                                Content="{Binding [Settings.Streq.Bulk.FillInOrder], Source={x:Static svc:Localizer.Instance}}" />
+                        <Button Classes="outlined"
+                                Command="{Binding CloseStreqBulkCommand}"
+                                Foreground="{StaticResource TextSecondaryBrush}"
+                                Content="{Binding [Common.Cancel], Source={x:Static svc:Localizer.Instance}}" />
+                      </WrapPanel>
+                      <TextBlock Text="{Binding StreqBulkStatus}" IsVisible="{Binding HasStreqBulkStatus}"
+                                 FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Sections: node offline, via cloud, not in the cloud (folded), a page at a time. -->
+                  <ItemsControl ItemsSource="{Binding StreqGroups}" Grid.IsSharedSizeScope="True">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:StreqCameraGroupViewModel">
+                        <StackPanel IsVisible="{Binding IsShown}">
+                          <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                            <Button Classes="group-header" Command="{Binding ToggleCommand}">
+                              <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Path Classes="lucide" Data="{StaticResource IconChevronRight}"
+                                      IsVisible="{Binding !IsExpanded}"
+                                      Stroke="{StaticResource TextTertiaryBrush}" Width="12" Height="12"
+                                      VerticalAlignment="Center" />
+                                <Path Classes="lucide" Data="{StaticResource IconChevronDown}"
+                                      IsVisible="{Binding IsExpanded}"
+                                      Stroke="{StaticResource TextTertiaryBrush}" Width="12" Height="12"
+                                      VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeSm}" FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                              </StackPanel>
+                            </Button>
+                            <Button Grid.Column="1" Classes="link" VerticalAlignment="Center"
+                                    FontSize="{StaticResource FontSizeSm}"
+                                    Command="{Binding SelectPageCommand}"
+                                    Content="{Binding [Settings.Streq.Bulk.SelectPage], Source={x:Static svc:Localizer.Instance}}">
+                              <Button.IsVisible>
+                                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                  <Binding Path="IsSelectable" />
+                                  <Binding Path="ShowRows" />
+                                </MultiBinding>
+                              </Button.IsVisible>
+                            </Button>
+                          </Grid>
+                          <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding ShowRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:StreqCameraViewModel">
+                        <Border Classes="cam-row" CornerRadius="6" Padding="6,5">
+                          <StackPanel Spacing="8">
+                            <!-- Shared widths: rows with and without a checkbox or a pill still line up. -->
+                            <Grid>
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="StreqCheck" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="StreqState" />
+                                <ColumnDefinition Width="Auto" />
+                              </Grid.ColumnDefinitions>
+                              <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                        IsVisible="{Binding IsLanOnly}"
+                                        MinWidth="0" Padding="0" Margin="0,0,8,0"
+                                        VerticalAlignment="Center" />
+
+                              <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock Classes="meta compact-only" Text="{Binding Subtitle}"
+                                           FontFamily="{StaticResource FontMono}"
+                                           TextTrimming="CharacterEllipsis" />
+                              </StackPanel>
+
+                              <TextBlock Grid.Column="2" Classes="meta wide-only" Text="{Binding Subtitle}"
+                                         FontFamily="{StaticResource FontMono}"
+                                         Width="240" Margin="12,0" VerticalAlignment="Center"
+                                         TextTrimming="CharacterEllipsis" />
+
+                              <Panel Grid.Column="3" Margin="4,0" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <Border Classes="pill" Background="{StaticResource CloudSuccessTint}"
+                                        IsVisible="{Binding IsCloud}">
+                                  <TextBlock Text="{Binding StateText}" Foreground="{StaticResource SuccessBrush}" />
+                                </Border>
+                                <Border Classes="pill" Background="{StaticResource CloudWarningTint}"
+                                        IsVisible="{Binding IsNodeOffline}">
+                                  <TextBlock Text="{Binding StateText}" Foreground="{StaticResource WarningBrush}" />
+                                </Border>
+                                <Border Classes="pill" Background="{StaticResource Bg0Brush}"
+                                        IsVisible="{Binding IsBoundUnknown}">
+                                  <TextBlock Text="{Binding StateText}" Foreground="{StaticResource TextSecondaryBrush}" />
+                                </Border>
+                                <Panel IsVisible="{Binding IsLanOnly}">
+                                  <Button Classes="link hover-act" FontSize="{StaticResource FontSizeSm}"
+                                          Foreground="{StaticResource AccentBrush}"
+                                          IsEnabled="{Binding !IsBusy}"
+                                          Command="{Binding ToggleConnectCommand}"
+                                          Content="{Binding [Settings.Streq.Cam.Connect], Source={x:Static svc:Localizer.Instance}}" />
+                                </Panel>
+                              </Panel>
+
+                              <Button Grid.Column="4" Classes="icon" VerticalAlignment="Center"
+                                      IsEnabled="{Binding !IsBusy}">
+                                <!-- Width only: the glyph is a row of dots, and a square box would
+                                     stretch it to the top edge instead of the middle. -->
+                                <Path Classes="lucide" Data="{StaticResource IconEllipsis}"
+                                      Stroke="{StaticResource TextSecondaryBrush}" Width="16"
+                                      VerticalAlignment="Center" />
+                                <Button.Flyout>
+                                  <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                    <MenuItem Header="{Binding [Settings.Streq.Bulk.Connect], Source={x:Static svc:Localizer.Instance}}"
+                                              IsVisible="{Binding IsLanOnly}"
+                                              Command="{Binding ToggleConnectCommand}" />
+                                    <MenuItem Header="{Binding [Settings.Streq.Cam.ChangeNode], Source={x:Static svc:Localizer.Instance}}"
+                                              IsVisible="{Binding IsBound}"
+                                              Command="{Binding ToggleConnectCommand}" />
+                                    <MenuItem Header="{Binding [Settings.Streq.Cam.Unbind], Source={x:Static svc:Localizer.Instance}}"
+                                              IsVisible="{Binding IsBound}"
+                                              Command="{Binding UnbindCommand}" />
+                                  </MenuFlyout>
+                                </Button.Flyout>
+                              </Button>
+                            </Grid>
+
+                            <!-- Connecting: pick the node from the account. -->
+                            <Border IsVisible="{Binding IsExpanded}"
+                                    Background="{StaticResource Bg0Brush}"
+                                    CornerRadius="8" Padding="12">
+                              <StackPanel Spacing="10">
+                                <TextBlock Text="{Binding ConnectTitle}" FontWeight="SemiBold"
+                                           TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+
+                                <TextBlock Classes="meta" IsVisible="{Binding HasCandidates}"
+                                           Text="{Binding [Settings.Streq.Cam.FreeNodes], Source={x:Static svc:Localizer.Instance}}" />
+                                <ListBox Classes="nodes" IsVisible="{Binding HasCandidates}"
+                                         ItemsSource="{Binding Candidates}"
+                                         SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}">
+                                  <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:StreqNodeOption">
+                                      <WrapPanel ItemSpacing="8">
+                                        <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                        <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                                 Fill="{StaticResource SuccessBrush}" IsVisible="{Binding IsOnline}" />
+                                        <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                                                 Fill="{StaticResource TextTertiaryBrush}" IsVisible="{Binding !IsOnline}" />
+                                        <TextBlock Classes="meta" Text="{Binding StateText}" VerticalAlignment="Center" />
+                                        <TextBlock Classes="meta" Text="{Binding OverlayIp}" VerticalAlignment="Center"
+                                                   FontFamily="{StaticResource FontMono}"
+                                                   IsVisible="{Binding HasOverlayIp}" />
+                                      </WrapPanel>
+                                    </DataTemplate>
+                                  </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Classes="meta" TextWrapping="Wrap" IsVisible="{Binding NoCandidates}"
+                                           Text="{Binding [Settings.Streq.Cam.NoFreeNodes], Source={x:Static svc:Localizer.Instance}}" />
+
+                                <!-- Advanced only: an id the list cannot show. -->
+                                <TextBox IsVisible="{Binding $parent[UserControl].((vm:SettingsPageViewModel)DataContext).Ui.IsAdvanced}"
+                                         Text="{Binding ManualNodeId, Mode=TwoWay}"
+                                         PlaceholderText="{Binding [Settings.Streq.Cam.ManualNodeId], Source={x:Static svc:Localizer.Instance}}"
+                                         FontFamily="{StaticResource FontMono}"
+                                         FontSize="{StaticResource FontSizeSm}" />
+
+                                <WrapPanel ItemSpacing="8" LineSpacing="8">
+                                  <Button Classes="primary"
+                                          IsEnabled="{Binding !IsBusy}"
+                                          Command="{Binding BindCommand}"
+                                          Content="{Binding [Settings.Streq.Cam.Bind], Source={x:Static svc:Localizer.Instance}}" />
+                                  <Button Classes="outlined"
+                                          Command="{Binding ToggleConnectCommand}"
+                                          Foreground="{StaticResource TextSecondaryBrush}"
+                                          Content="{Binding [Common.Cancel], Source={x:Static svc:Localizer.Instance}}" />
+                                  <Button Classes="outlined"
+                                          IsEnabled="{Binding !IsBusy}"
+                                          Command="{Binding RefreshCandidatesCommand}"
+                                          Foreground="{StaticResource TextSecondaryBrush}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                      <Path Classes="lucide" Data="{StaticResource IconRefresh}"
+                                            Stroke="{StaticResource TextSecondaryBrush}" Width="13" Height="13"
+                                            VerticalAlignment="Center" />
+                                      <TextBlock VerticalAlignment="Center"
+                                                 Text="{Binding [Settings.Streq.Cam.RefreshNodes], Source={x:Static svc:Localizer.Instance}}" />
+                                    </StackPanel>
+                                  </Button>
+                                </WrapPanel>
+
+                                <!-- The node that is not in the list yet: a code for the camera agent. -->
+                                <Border BorderBrush="{StaticResource BorderWeakBrush}" BorderThickness="0,1,0,0"
+                                        Padding="0,10,0,0">
+                                  <StackPanel Spacing="6">
+                                    <Button Classes="link" IsVisible="{Binding !HasMintedToken}"
+                                            Foreground="{StaticResource AccentBrush}"
+                                            IsEnabled="{Binding !IsBusy}"
+                                            Command="{Binding MintTokenCommand}">
+                                      <TextBlock TextWrapping="Wrap"
+                                                 Text="{Binding [Settings.Streq.Cam.NotListed], Source={x:Static svc:Localizer.Instance}}" />
+                                    </Button>
+                                    <StackPanel Spacing="6" IsVisible="{Binding HasMintedToken}">
+                                      <TextBlock Classes="meta"
+                                                 Text="{Binding [Settings.Streq.Cam.AgentCode], Source={x:Static svc:Localizer.Instance}}" />
+                                      <TextBox Text="{Binding MintedToken, Mode=OneWay}"
+                                               IsReadOnly="True" TextWrapping="Wrap"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="{StaticResource FontSizeSm}" />
+                                      <TextBlock Classes="meta" Text="{Binding MintedTokenExpiry}" />
+                                      <TextBlock Classes="meta" TextWrapping="Wrap"
+                                                 Text="{Binding [Settings.Streq.Cam.AgentHint], Source={x:Static svc:Localizer.Instance}}" />
+                                    </StackPanel>
+                                  </StackPanel>
+                                </Border>
+                              </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}"
+                                       FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource DangerBrush}" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center"
+                                      Margin="0,4,0,6" IsVisible="{Binding ShowPager}">
+                            <Button Classes="icon" Command="{Binding PrevPageCommand}">
+                              <Path Classes="lucide" Data="{StaticResource IconChevronLeft}"
+                                    Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14" />
+                            </Button>
+                            <TextBlock Classes="meta" Text="{Binding PageLabel}" VerticalAlignment="Center" />
+                            <Button Classes="icon" Command="{Binding NextPageCommand}">
+                              <Path Classes="lucide" Data="{StaticResource IconChevronRight}"
+                                    Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14" />
+                            </Button>
+                          </StackPanel>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
         <!-- Advanced -->
         <StackPanel IsVisible="{Binding IsAdvanced}" Spacing="16">
           <StackPanel Orientation="Horizontal" Spacing="12">
@@ -563,6 +1418,25 @@
                        Text="{Binding [Settings.Advanced], Source={x:Static svc:Localizer.Instance}}" />
           </StackPanel>
 
+          <!-- Interface mode. Locked (and pinned to simple) for governed non-managers. -->
+          <StackPanel Spacing="4">
+            <CheckBox IsChecked="{Binding AdvancedMode}"
+                      IsEnabled="{Binding Ui.CanChangeMode}"
+                      Content="{Binding [Settings.Mode.Advanced], Source={x:Static svc:Localizer.Instance}}"
+                      Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="{Binding [Settings.Mode.Description], Source={x:Static svc:Localizer.Instance}}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       Foreground="{StaticResource TextTertiaryBrush}"
+                       TextWrapping="Wrap" />
+            <TextBlock Text="{Binding [Settings.Mode.Locked], Source={x:Static svc:Localizer.Instance}}"
+                       IsVisible="{Binding !Ui.CanChangeMode}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       Foreground="{StaticResource WarningBrush}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
+          <StackPanel Spacing="16" IsVisible="{Binding Ui.IsAdvanced}">
+          <Border Background="{StaticResource BorderWeakBrush}" Height="1" Margin="0,8" />
           <CheckBox IsChecked="{Binding VerboseLogging}"
                     Content="{Binding [Settings.Advanced.VerboseLogging], Source={x:Static svc:Localizer.Instance}}"
                     Foreground="{StaticResource TextPrimaryBrush}" />
@@ -581,11 +1455,17 @@
                     Content="{Binding [Settings.Advanced.OpenAppData], Source={x:Static svc:Localizer.Instance}}"
                     Command="{Binding OpenAppDataDirectoryCommand}"
                     HorizontalAlignment="Left" />
+            <TextBlock Text="{Binding FolderStatus}"
+                       IsVisible="{Binding FolderStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       TextWrapping="Wrap" />
             <TextBlock Text="{Binding AppDataDirectory}"
                        FontFamily="{StaticResource FontMono}"
                        FontSize="{StaticResource FontSizeSm}"
                        Foreground="{StaticResource TextTertiaryBrush}"
                        TextWrapping="Wrap" />
+          </StackPanel>
           </StackPanel>
 
           <!-- Config export / import (Phase 19.2) -->
@@ -608,7 +1488,62 @@
                      Text="{Binding BackupStatus}"
                      IsVisible="{Binding BackupStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
+          <!-- Access control (interim RBAC, private). Simple mode keeps only the
+               signed-in banner a governed operator needs to sign out. -->
+          <StackPanel Spacing="16">
+            <StackPanel.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                <Binding Path="Access.IsGoverned" />
+                <Binding Path="Ui.IsAdvanced" />
+              </MultiBinding>
+            </StackPanel.IsVisible>
+          <Border Background="{StaticResource BorderWeakBrush}" Height="1" Margin="0,8" />
+          <TextBlock Classes="section-title"
+                     Text="{Binding [Access.Section], Source={x:Static svc:Localizer.Instance}}" />
+
+          <!-- Signed-in banner + switch user (only when an access.ovac governs) -->
+          <Border IsVisible="{Binding Access.IsGoverned}"
+                  Background="{StaticResource Bg2Brush}"
+                  BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                  CornerRadius="8" Padding="12">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{Binding [Access.SignedInAs], Source={x:Static svc:Localizer.Instance}}"
+                           FontSize="11" Opacity="0.6"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock Text="{Binding Access.UserName}"
+                           FontSize="14" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextPrimaryBrush}" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="outlined" VerticalAlignment="Center"
+                      Content="{Binding [Access.SignOut], Source={x:Static svc:Localizer.Instance}}"
+                      Command="{Binding SignOutCommand}" />
+            </Grid>
+          </Border>
+
+          <!-- Manage = admin/manager only; visible in unrestricted mode so the
+               first config can be created. -->
+          <StackPanel Spacing="6">
+            <StackPanel.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="Access.CanManage" />
+                <Binding Path="Ui.IsAdvanced" />
+              </MultiBinding>
+            </StackPanel.IsVisible>
+            <TextBlock Text="{Binding [Access.SectionDescription], Source={x:Static svc:Localizer.Instance}}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       Foreground="{StaticResource TextTertiaryBrush}"
+                       TextWrapping="Wrap" />
+            <Button Classes="outlined"
+                    Content="{Binding [Access.Manage], Source={x:Static svc:Localizer.Instance}}"
+                    Command="{Binding ManageAccessCommand}"
+                    HorizontalAlignment="Left" />
+          </StackPanel>
+
+          </StackPanel>
+
           <!-- Network config auto-sync (Phase 20) -->
+          <StackPanel Spacing="16" IsVisible="{Binding Ui.IsAdvanced}">
           <Border Background="{StaticResource BorderWeakBrush}" Height="1" Margin="0,8" />
           <TextBlock Classes="section-title"
                      Text="{Binding [Settings.ConfigSync.Section], Source={x:Static svc:Localizer.Instance}}" />
@@ -657,6 +1592,7 @@
                      TextWrapping="Wrap"
                      Text="{Binding ConfigSyncStatusText}"
                      IsVisible="{Binding ConfigSyncStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
 
         </StackPanel>
 
@@ -1057,6 +1993,11 @@
                     Content="{Binding [Settings.Report.OpenLogs], Source={x:Static svc:Localizer.Instance}}"
                     Command="{Binding OpenLogsDirectoryCommand}" />
           </WrapPanel>
+          <TextBlock Text="{Binding FolderStatus}"
+                     IsVisible="{Binding FolderStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     FontSize="{StaticResource FontSizeSm}"
+                     TextWrapping="Wrap" />
 
           <!-- Updates: notify-only — the app never replaces itself (Phase 11.5). -->
           <StackPanel Spacing="8" IsVisible="{Binding UpdatesSupported}">

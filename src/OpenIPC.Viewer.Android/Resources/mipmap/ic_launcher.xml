@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- minSdk is 24 (Android 7 head units), and adaptive icons start at API 26
+     (mipmap-anydpi-v26/ic_launcher.xml). Without this fallback @mipmap/ic_launcher
+     would not resolve on Android 7.x. Same brand layers, as a plain square icon. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_background" />
+    <item android:drawable="@drawable/ic_launcher_foreground" />
+</layer-list>

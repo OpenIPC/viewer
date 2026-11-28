@@ -211,6 +211,14 @@
           <ItemsControl ItemsSource="{Binding AddedCameras}" />
         </StackPanel>
 
+        <!-- Printers and scanners answering Bonjour are hidden; this brings them back. -->
+        <CheckBox IsChecked="{Binding ShowNonCameras, Mode=TwoWay}"
+                  IsVisible="{Binding HasHiddenDevices}"
+                  Content="{Binding ShowNonCamerasLabel}"
+                  Margin="4,8,0,0"
+                  FontSize="{StaticResource FontSizeSm}"
+                  Foreground="{StaticResource TextSecondaryBrush}" />
+
         <!-- Nothing found: say why and offer the next step. -->
         <StackPanel IsVisible="{Binding ShowEmpty}" HorizontalAlignment="Center" Margin="20,40,20,20" MaxWidth="380" Spacing="8">
           <Path Classes="lucide" Data="{StaticResource IconRadar}" Stroke="{StaticResource TextTertiaryBrush}"

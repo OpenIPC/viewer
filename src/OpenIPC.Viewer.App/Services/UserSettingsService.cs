@@ -60,6 +60,17 @@ public sealed class UserSettingsService : IUserSettingsAccessor
 
     public event EventHandler? Changed;
 
+    // True when this run upgraded an install that predates AdvancedMode: it was
+    // defaulted to advanced, and the user should get a one-time offer to switch.
+    // Any later save writes the resolved value, so the next launch won't ask.
+    public bool NeedsUiModePrompt { get; private set; }
+
+    public Task ChooseUiModeAsync(bool advanced, CancellationToken ct = default)
+    {
+        NeedsUiModePrompt = false;
+        return UpdateAsync(Current with { AdvancedMode = advanced }, ct);
+    }
+
     public UserSettingsService(IFileSystem fs, ILogger<UserSettingsService> logger)
     {
         _path = Path.Combine(fs.AppDataDir.FullName, "usersettings.json");
@@ -102,7 +113,11 @@ public sealed class UserSettingsService : IUserSettingsAccessor
 
     private void TryLoad()
     {
-        if (!File.Exists(_path)) return;
+        if (!File.Exists(_path))
+        {
+            Current = Current with { AdvancedMode = false };
+            return;
+        }
         try
         {
             using var stream = File.OpenRead(_path);
@@ -112,6 +127,11 @@ public sealed class UserSettingsService : IUserSettingsAccessor
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to load usersettings.json — using defaults");
+        }
+        if (Current.AdvancedMode is null)
+        {
+            Current = Current with { AdvancedMode = true };
+            NeedsUiModePrompt = true;
         }
     }
 

@@ -22,13 +22,39 @@
             BorderBrush="{StaticResource BorderWeakBrush}"
             BorderThickness="1"
             CornerRadius="4">
-      <ae:TextEditor Name="Editor"
-                     ShowLineNumbers="True"
-                     WordWrap="False"
-                     FontFamily="{StaticResource FontMono}"
-                     FontSize="12"
-                     Background="Transparent"
-                     Foreground="{StaticResource TextPrimaryBrush}" />
+      <Panel>
+        <ae:TextEditor Name="Editor"
+                       ShowLineNumbers="True"
+                       WordWrap="False"
+                       FontFamily="{StaticResource FontMono}"
+                       FontSize="12"
+                       Background="Transparent"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+
+        <!-- Mobile stand-in for the editor above, shown by code-behind on
+             Android/iOS. AvaloniaEdit reports its surrounding text to the
+             soft keyboard with offsets that don't line up, so the IME's
+             backspace deletes forward from the cursor (line breaks and all)
+             and the config is quietly mangled while you edit it. A plain
+             TextBox loses the line numbers and the highlighting, and keeps
+             the delete key. -->
+        <TextBox Name="MobileEditor"
+                 IsVisible="False"
+                 AcceptsReturn="True"
+                 AcceptsTab="True"
+                 TextWrapping="NoWrap"
+                 FontFamily="{StaticResource FontMono}"
+                 FontSize="12"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 VerticalAlignment="Stretch"
+                 VerticalContentAlignment="Top"
+                 TextInputOptions.ShowSuggestions="False"
+                 TextInputOptions.AutoCapitalization="False"
+                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 Foreground="{StaticResource TextPrimaryBrush}" />
+      </Panel>
     </Border>
 
     <TextBlock Grid.Row="2"

@@ -6,11 +6,11 @@ namespace OpenIPC.Viewer.Core.Updates;
 
 /// <summary>
 /// A release version as the build and the feeds spell it: <c>0.3.19</c>, <c>v0.3.10-rc2</c>,
-/// <c>0.3.17-vendor1</c>, or a git-describe build after a tag (<c>0.3.19-4-gabc1234-dirty</c>).
+/// <c>0.3.17-hf1</c>, or a git-describe build after a tag (<c>0.3.19-4-gabc1234-dirty</c>).
 /// </summary>
 /// <remarks>
 /// Ordering: the numeric core first, then the label. alpha/beta/preview/rc are pre-releases and
-/// sort before the plain version; any other label (vendor) is a build on top of that version and
+/// sort before the plain version; any other label (e.g. hf) is a build on top of that version and
 /// sorts after it. A git-describe build sorts after the tag it was made from, so a dev build is
 /// never offered the release it already contains.
 /// </remarks>
@@ -27,7 +27,7 @@ public sealed class AppVersion : IComparable<AppVersion>, IEquatable<AppVersion>
     public int Minor { get; }
     public int Patch { get; }
 
-    /// <summary>Lower-cased label without its number ("rc", "vendor"), or empty.</summary>
+    /// <summary>Lower-cased label without its number ("rc", "hf"), or empty.</summary>
     public string Label { get; }
     public int LabelNumber { get; }
 

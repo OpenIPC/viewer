@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36" />
+  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
 
   <!-- Android TV: the app is also launched from the TV home screen (LEANBACK_LAUNCHER
        on MainActivity, banner on <application>). Neither feature is required, so the
@@ -26,6 +26,20 @@
        without one (most TV boxes) can still install the app. -->
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+  <!-- A user-picked recordings folder outside the app sandbox. Android 7-9 (the
+       head units) cannot write there at all without this runtime permission, and
+       Android 10 also needs requestLegacyExternalStorage below. From 11 on, apps
+       write their own media into shared folders without it, so it stops at 29. -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
+  <!-- Cloud alerts through UnifiedPush: from Android 11 the installed distributors (ntfy …) are
+       invisible to the app unless it declares that it looks for their REGISTER receiver. -->
+  <queries>
+    <intent>
+      <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+    </intent>
+  </queries>
+
   <application android:label="@string/app_name"
                android:icon="@mipmap/ic_launcher"
                android:roundIcon="@mipmap/ic_launcher"
@@ -33,7 +47,8 @@
                android:allowBackup="true"
                android:supportsRtl="true"
                android:name=".MainApplication"
-               android:usesCleartextTraffic="true">
+               android:usesCleartextTraffic="true"
+               android:requestLegacyExternalStorage="true">
     <!-- usesCleartextTraffic: OpenIPC cameras speak plain HTTP on the LAN
          (Majestic config.json + image.jpg snapshots, no TLS). Android blocks
          cleartext HTTP by default for targetSdk>=28, which silently killed every

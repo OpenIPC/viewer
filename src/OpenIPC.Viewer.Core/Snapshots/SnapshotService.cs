@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using OpenIPC.Viewer.Core.Entities;
 using OpenIPC.Viewer.Core.Majestic;
 using OpenIPC.Viewer.Core.Platform;
+using OpenIPC.Viewer.Core.Recording;
 using OpenIPC.Viewer.Core.Services;
+using OpenIPC.Viewer.Core.Settings;
 using OpenIPC.Viewer.Core.Video;
 
 namespace OpenIPC.Viewer.Core.Snapshots;
@@ -32,6 +34,7 @@ public sealed class SnapshotService : ISnapshotService
     private readonly IFileSystem _fs;
     private readonly IThumbnailGenerator _thumbs;
     private readonly IImageEditor _editor;
+    private readonly IUserSettingsAccessor? _userSettings;
 
     public SnapshotService(
         IMajesticClient majestic,
@@ -40,7 +43,8 @@ public sealed class SnapshotService : ISnapshotService
         ISnapshotRepository repo,
         IFileSystem fs,
         IThumbnailGenerator thumbs,
-        IImageEditor editor)
+        IImageEditor editor,
+        IUserSettingsAccessor? userSettings = null)
     {
         _majestic = majestic;
         _coordinator = coordinator;
@@ -49,6 +53,7 @@ public sealed class SnapshotService : ISnapshotService
         _fs = fs;
         _thumbs = thumbs;
         _editor = editor;
+        _userSettings = userSettings;
     }
 
     public async Task<Snapshot> SaveEditAsync(Snapshot source, SnapshotEdit edit, CancellationToken ct)
@@ -85,11 +90,11 @@ public sealed class SnapshotService : ISnapshotService
         Camera camera, IVideoSession? liveSession, StreamQuality? liveQuality, CancellationToken ct)
     {
         var (jpeg, source) = await GrabAsync(camera, liveSession, liveQuality, ct).ConfigureAwait(false);
-        return await SaveAsync(camera.Id, jpeg, source, SnapshotKind.Manual, DateTime.UtcNow, ct).ConfigureAwait(false);
+        return await SaveAsync(camera.Id, camera.Name, jpeg, source, SnapshotKind.Manual, DateTime.UtcNow, ct).ConfigureAwait(false);
     }
 
     public Task<Snapshot> SaveFrameAsync(CameraId cameraId, byte[] jpeg, DateTime takenAtUtc, CancellationToken ct) =>
-        SaveAsync(cameraId, jpeg, SnapshotSource.Recording, SnapshotKind.Manual, takenAtUtc, ct);
+        SaveAsync(cameraId, null, jpeg, SnapshotSource.Recording, SnapshotKind.Manual, takenAtUtc, ct);
 
     private async Task<(byte[] Jpeg, SnapshotSource Source)> GrabAsync(
         Camera camera, IVideoSession? liveSession, StreamQuality? liveQuality, CancellationToken ct)
@@ -190,15 +195,12 @@ public sealed class SnapshotService : ISnapshotService
     }
 
     private async Task<Snapshot> SaveAsync(
-        CameraId cameraId, byte[] jpeg, SnapshotSource source, SnapshotKind kind, DateTime takenAt, CancellationToken ct)
+        CameraId cameraId, string? cameraName, byte[] jpeg, SnapshotSource source, SnapshotKind kind, DateTime takenAt, CancellationToken ct)
     {
         var id = SnapshotId.New();
 
-        var dir = Path.Combine(_fs.SnapshotsDir.FullName, cameraId.ToString());
-        Directory.CreateDirectory(dir);
         var fileName = takenAt.ToLocalTime().ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + ".jpg";
-        var path = EnsureUnique(Path.Combine(dir, fileName));
-        await WriteAllBytesAsync(path, jpeg, ct).ConfigureAwait(false);
+        var path = await WriteStillAsync(cameraId, cameraName, takenAt, fileName, jpeg, ct).ConfigureAwait(false);
 
         var thumbDir = Path.Combine(_fs.SnapshotsDir.FullName, ".thumbs");
         Directory.CreateDirectory(thumbDir);
@@ -220,6 +222,38 @@ public sealed class SnapshotService : ISnapshotService
         var snapshot = new Snapshot(id, cameraId, takenAt, path, savedThumb, size.Width, size.Height, source, kind);
         await _repo.AddAsync(snapshot, ct).ConfigureAwait(false);
         return snapshot;
+    }
+
+    // A user-picked recordings folder is where the user looks for their files, so
+    // stills go beside the videos (<root>/<camera>/<date>/). The app folder stays
+    // the default, and the fallback when the picked one refuses the write.
+    private async Task<string> WriteStillAsync(CameraId cameraId, string? cameraName, DateTime takenAt, string fileName, byte[] jpeg, CancellationToken ct)
+    {
+        var root = _userSettings?.RecordingsDirectoryOverride;
+        // A frame from the recording player arrives without the camera's name, so it has no
+        // folder of its own beside the videos and keeps to the app folder.
+        if (!string.IsNullOrWhiteSpace(root) && !string.IsNullOrWhiteSpace(cameraName))
+        {
+            try
+            {
+                var userDir = Path.Combine(root, RecordingService.Slug(cameraName),
+                    takenAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(userDir);
+                var userPath = EnsureUnique(Path.Combine(userDir, fileName));
+                await WriteAllBytesAsync(userPath, jpeg, ct).ConfigureAwait(false);
+                return userPath;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Fall through to the app folder.
+            }
+        }
+
+        var dir = Path.Combine(_fs.SnapshotsDir.FullName, cameraId.ToString());
+        Directory.CreateDirectory(dir);
+        var path = EnsureUnique(Path.Combine(dir, fileName));
+        await WriteAllBytesAsync(path, jpeg, ct).ConfigureAwait(false);
+        return path;
     }
 
     private static string EnsureUnique(string path)

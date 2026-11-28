@@ -142,6 +142,7 @@ public sealed class PtzControllerStepTests
         public Task<OnvifDeviceInfo> GetDeviceInformationAsync(OnvifEndpoint endpoint, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<MediaProfile>> GetProfilesAsync(OnvifEndpoint endpoint, CancellationToken ct) => throw new NotSupportedException();
         public Task<Uri> GetStreamUriAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Uri?> GetSnapshotUriAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct) => throw new NotSupportedException();
         public Task StopPtzAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct)
         {
             Stops++;

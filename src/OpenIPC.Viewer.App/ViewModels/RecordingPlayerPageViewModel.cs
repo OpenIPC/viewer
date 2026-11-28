@@ -669,24 +669,27 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         var endOff = endAbs - TimelineStart;
 
         var suggested = Path.GetFileNameWithoutExtension(_recording.FilePath) + "_clip.mp4";
-        var dest = await _dialogs.PickSaveFileAsync(suggested, Localizer.Instance["Recordings.ExportTitle"], "mp4")
-            .ConfigureAwait(true);
-        if (string.IsNullOrEmpty(dest)) return;
-
-        IsExporting = true;
-        ExportFraction = 0;
+        var progress = new Progress<double>(p => ExportFraction = p);
         try
         {
-            var request = new ClipExportRequest(_recording.FilePath, dest!, startOff, endOff, PreciseExport);
-            var progress = new Progress<double>(p => ExportFraction = p);
-            await _exporter.ExportAsync(request, progress, CancellationToken.None).ConfigureAwait(true);
-            CancelClip();
-            ShowNotice(string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Player.Clip.SavedFormat"], Path.GetFileName(dest)));
-
-            // On mobile the picked file is invisible to the user, so hand the
-            // clip to the native share sheet (Phase 16.5 "в галерею/share").
-            if (_share.SupportsSystemShare)
-                await _share.ShareFileAsync(dest!, "video/mp4", CancellationToken.None).ConfigureAwait(true);
+            // The picked file is where the user looks for the clip, so no share sheet
+            // afterwards: on Android it handed a still-empty file to a player, which
+            // opened as a black screen.
+            var saved = await _dialogs.SaveGeneratedFileAsync(suggested, Localizer.Instance["Recordings.ExportTitle"], "mp4",
+                async path =>
+                {
+                    IsExporting = true;
+                    ExportFraction = 0;
+                    var request = new ClipExportRequest(_recording.FilePath, path, startOff, endOff, PreciseExport);
+                    await _exporter.ExportAsync(request, progress, CancellationToken.None).ConfigureAwait(true);
+                    if (!File.Exists(path) || new FileInfo(path).Length == 0)
+                        throw new InvalidOperationException("The exported clip is empty");
+                }).ConfigureAwait(true);
+            if (saved is not null)
+            {
+                CancelClip();
+                ShowNotice(string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Player.Clip.SavedFormat"], saved));
+            }
         }
         catch (Exception ex)
         {

@@ -33,6 +33,11 @@ public sealed partial class ManageLayoutCamerasViewModel : ViewModelBase
 
     public ObservableCollection<LayoutCameraRowViewModel> Cameras { get; } = new();
 
+    // Group filter (null = all groups), combined with the text search.
+    public ObservableCollection<CameraGroup?> AvailableGroups { get; } = new();
+    [ObservableProperty] private CameraGroup? _selectedGroupFilter;
+    partial void OnSelectedGroupFilterChanged(CameraGroup? value) => ApplyFilter();
+
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private int _selectedCount;
     [ObservableProperty] private int _totalCount;
@@ -60,6 +65,15 @@ public sealed partial class ManageLayoutCamerasViewModel : ViewModelBase
         var cameras = await _directory.ListAsync(ct).ConfigureAwait(true);
         var members = (await _layouts.GetTilesAsync(_layoutId, ct).ConfigureAwait(true)).ToHashSet();
 
+        var groups = await _directory.ListGroupsAsync(ct).ConfigureAwait(true);
+        var prevId = SelectedGroupFilter?.Id;
+        AvailableGroups.Clear();
+        AvailableGroups.Add(null); // "All groups"
+        foreach (var g in groups) AvailableGroups.Add(g);
+        SelectedGroupFilter = prevId is { } pid
+            ? AvailableGroups.FirstOrDefault(g => g is not null && g.Id.Equals(pid))
+            : null;
+
         _all.Clear();
         foreach (var c in cameras)
             _all.Add(new LayoutCameraRowViewModel(c, members.Contains(c.Id), this));
@@ -74,9 +88,12 @@ public sealed partial class ManageLayoutCamerasViewModel : ViewModelBase
     private void ApplyFilter()
     {
         var q = SearchText?.Trim() ?? "";
+        var groupId = SelectedGroupFilter?.Id;
         Cameras.Clear();
         foreach (var row in _all)
         {
+            if (groupId is { } gid && !(row.GroupId is { } rg && rg.Equals(gid)))
+                continue;
             if (q.Length == 0
                 || row.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || row.Subtitle.Contains(q, StringComparison.OrdinalIgnoreCase))
@@ -112,6 +129,7 @@ public sealed partial class LayoutCameraRowViewModel : ViewModelBase
     private readonly ManageLayoutCamerasViewModel _owner;
 
     public CameraId Id { get; }
+    public GroupId? GroupId { get; }
     public string Name { get; }
     public string Subtitle { get; }
 
@@ -120,6 +138,7 @@ public sealed partial class LayoutCameraRowViewModel : ViewModelBase
     public LayoutCameraRowViewModel(Camera camera, bool isInLayout, ManageLayoutCamerasViewModel owner)
     {
         Id = camera.Id;
+        GroupId = camera.GroupId;
         Name = camera.Name;
         Subtitle = camera.Host;
         _owner = owner;

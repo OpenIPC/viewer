@@ -16,6 +16,17 @@ public sealed record DiscoveredDevice(
     // Present only when ONVIF was found — the existing probe path needs it.
     Uri? OnvifServiceUri = null)
 {
+    // Signals that positively say "this is a camera" — an app-layer fingerprint
+    // or an open RTSP port. Printer/HTTP/mDNS alone don't count.
+    private const DiscoveryProtocol CameraSignals =
+        DiscoveryProtocol.Onvif | DiscoveryProtocol.Majestic | DiscoveryProtocol.Rtsp;
+
+    // False when the host announced itself as a printer/scanner (negative mDNS
+    // fingerprint) and gave no positive camera signal. The discovery dialog hides
+    // these by default so network printers stop cluttering the results.
+    public bool IsProbablyCamera =>
+        !Protocols.HasFlag(DiscoveryProtocol.Printer) || (Protocols & CameraSignals) != 0;
+
     public DiscoveryConfidence Confidence
     {
         get

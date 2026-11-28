@@ -6,6 +6,48 @@
     secondary, ghost, danger variants converge on the Console spec.
   -->
 
+  <!--
+    Disabled affordance. Most buttons in the app set Background/Foreground (and
+    icon Stroke) locally, which outranks anything the default template's
+    :disabled state would paint — so a disabled button rendered identical to a
+    live one and simply ignored taps (the red "delete layout" X on the grid,
+    which is off while only one layout exists). Opacity is never set locally,
+    so dimming through it survives those local values.
+  -->
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="ToggleButton:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <!--
+    Disabled affordance. Pages set Background/Foreground/Stroke inline (the red
+    "delete layout" X, the accent "Add camera" fill), which wins over the default
+    theme's disabled brushes — so a command whose CanExecute is false still
+    rendered at full strength and read as broken rather than unavailable. Opacity
+    sits on the control itself, so it dims whatever the page painted.
+  -->
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector="ToggleButton:disabled">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+
+  <!-- Disabled affordance. Most buttons in the app set Background/Foreground
+       (and icon Stroke) inline, which overrides the default theme's disabled
+       brushes — so a disabled control still looked live. The grid's red "delete
+       layout" X was the worst case: bright red, fully enabled-looking, and inert
+       whenever the only layout left is the last one. Fading the whole control
+       reads as disabled regardless of the inline colours underneath. -->
+  <Style Selector="Button:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <Style Selector="ToggleButton:disabled">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+
   <!-- Flat icon button hosted in TextBox.InnerRightContent (paste-from-
        clipboard affordance). Focusable=False keeps the soft keyboard up:
        a focus steal on tap would dismiss the IME before the paste lands. -->

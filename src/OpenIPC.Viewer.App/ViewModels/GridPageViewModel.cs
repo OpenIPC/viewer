@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ using OpenIPC.Viewer.Core.Video;
 namespace OpenIPC.Viewer.App.ViewModels;
 
 public sealed partial class GridPageViewModel : ViewModelBase,
+    IBackNavigable,
     IRecipient<WindowMinimizedMessage>,
     IRecipient<WindowRestoredMessage>,
     IRecipient<CloseTileMessage>,
@@ -32,13 +34,17 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     private readonly OpenIPC.Viewer.Core.Analytics.IAnalyticsEngine _analytics;
     private readonly AnalyticsBootstrap _analyticsBootstrap;
     private readonly AudioMonitor _audio;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter _router;
     private readonly IReachabilityProbe _reachability;
     private readonly OpenIPC.Viewer.Core.Status.CameraStatusRegistry _statusRegistry;
     private readonly OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource _frameSource;
     private readonly OpenIPC.Viewer.Core.Persistence.ILayoutRepository _layouts;
+    private readonly OpenIPC.Viewer.Core.Persistence.ICameraActionRepository _actionRepo;
+    private readonly ICameraActionRunner _actionRunner;
     private readonly IDialogService _dialogs;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<GridPageViewModel> _logger;
+    private int _statusToken;
 
     private IReadOnlyList<Camera> _allCameras = Array.Empty<Camera>();
     private bool _minimized;
@@ -75,6 +81,33 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     public int Rows => LayoutSize;
     public string LayoutSizeLabel => $"{LayoutSize}×{LayoutSize}";
 
+    // --- Multi-select + actions ----------------------------------------------
+    // Global SSH actions surfaced in the action bar (camera-actions feature).
+    public ObservableCollection<CameraAction> GlobalActions { get; } = new();
+
+    // Selection mode: tiles show a checkbox, tap toggles selection instead of
+    // opening the camera. The action bar appears once ≥1 tile is selected.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionBarVisible))]
+    private bool _isSelectionMode;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelection))]
+    [NotifyPropertyChangedFor(nameof(ActionBarVisible))]
+    [NotifyPropertyChangedFor(nameof(SelectedLabel))]
+    private int _selectedCount;
+
+    // Transient result line shown in the action bar after a run, auto-cleared.
+    [ObservableProperty]
+    private string? _actionStatus;
+
+    public bool HasSelection => SelectedCount > 0;
+    // The bar appears as soon as selection mode is on (even with nothing picked
+    // yet) so the mode reads clearly and offers Select-all + an exit.
+    public bool ActionBarVisible => IsSelectionMode;
+    public string SelectedLabel =>
+        string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.SelectedFormat"], SelectedCount);
+
     // Pagination within a layout. The visual grid (LayoutSize² cells) is one
     // page; a layout can hold more cameras than fit, so the member list is
     // windowed by page. Only the current page's cameras get live sessions, so
@@ -98,6 +131,9 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     public bool CanPrevPage => CurrentPage > 0;
     public bool CanNextPage => CurrentPage + 1 < PageCount;
 
+    // Simple mode hides the power-user toolbar (multi-select, health, stills).
+    public UiModeGate Ui { get; }
+
     public GridPageViewModel(
         CameraDirectoryService directory,
         LiveStreamCoordinator coordinator,
@@ -106,13 +142,18 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         OpenIPC.Viewer.Core.Analytics.IAnalyticsEngine analytics,
         AnalyticsBootstrap analyticsBootstrap,
         AudioMonitor audio,
+        OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter router,
         IReachabilityProbe reachability,
         OpenIPC.Viewer.Core.Status.CameraStatusRegistry statusRegistry,
         OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource frameSource,
         OpenIPC.Viewer.Core.Persistence.ILayoutRepository layouts,
+        OpenIPC.Viewer.Core.Persistence.ICameraActionRepository actionRepo,
+        ICameraActionRunner actionRunner,
         IDialogService dialogs,
+        UiModeGate uiMode,
         ILoggerFactory loggerFactory)
     {
+        Ui = uiMode;
         _directory = directory;
         _coordinator = coordinator;
         _userSettings = userSettings;
@@ -120,10 +161,13 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         _analytics = analytics;
         _analyticsBootstrap = analyticsBootstrap;
         _audio = audio;
+        _router = router;
         _reachability = reachability;
         _statusRegistry = statusRegistry;
         _frameSource = frameSource;
         _layouts = layouts;
+        _actionRepo = actionRepo;
+        _actionRunner = actionRunner;
         _dialogs = dialogs;
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<GridPageViewModel>();
@@ -161,10 +205,21 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     {
         if (_minimized) return;
         _allCameras = await _directory.ListAsync(ct).ConfigureAwait(true);
+        await LoadGlobalActionsAsync(ct).ConfigureAwait(true);
         await LoadLayoutsAsync(ct).ConfigureAwait(true);
         await ApplyStartupLayoutOnceAsync().ConfigureAwait(true);
         await RefreshTilesAsync(ct).ConfigureAwait(true);
     }
+
+    private async Task LoadGlobalActionsAsync(CancellationToken ct)
+    {
+        var actions = await _actionRepo.GetGlobalAsync(ct).ConfigureAwait(true);
+        GlobalActions.Clear();
+        foreach (var a in actions) GlobalActions.Add(a);
+        OnPropertyChanged(nameof(HasGlobalActions));
+    }
+
+    public bool HasGlobalActions => GlobalActions.Count > 0;
 
     // Settings → "Start with Live" + a chosen layout (#70): the first grid load
     // of the session opens that layout instead of the last active one. Once per
@@ -196,17 +251,41 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         // Restore the persisted active layout, else fall back to the first.
         var activeId = _userSettings.Current.ActiveLayoutId;
         ActiveLayout = Layouts.FirstOrDefault(l => l.Id.Value == activeId) ?? Layouts.FirstOrDefault();
-        if (ActiveLayout is { } a) LayoutSize = a.GridSize;
+        if (ActiveLayout is { } a)
+        {
+            _suppressLayoutSize = true;
+            LayoutSize = a.GridSize;
+            _suppressLayoutSize = false;
+        }
         CurrentPage = 0;
     }
 
-    // Parameter is string because XAML CommandParameter literals are strings; using
-    // int here would make AsyncRelayCommand<int>.Execute throw at first render.
-    [RelayCommand]
-    private async Task SetLayoutAsync(string size)
+    // Grid size selector (1×1 … 8×8). A compact ComboBox instead of one button
+    // per size — eight buttons crowded the toolbar.
+    public int[] LayoutSizeOptions { get; } = new[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+
+    // Set while LayoutSize is assigned reflectively (tab switch / initial load)
+    // so OnLayoutSizeChanged doesn't re-persist the size or double-refresh.
+    private bool _suppressLayoutSize;
+
+    partial void OnLayoutSizeChanged(int value)
     {
-        if (!int.TryParse(size, out var n) || n < 1 || n > 5) return;
-        LayoutSize = n;
+        if (_suppressLayoutSize) return;
+        if (value < 1 || value > 8) return;
+        _ = ApplyLayoutSizeAsync(value);
+    }
+
+    // The grid-size menu (tabs row). String parameter: XAML CommandParameter
+    // literals are strings, and an int parameter crashes the visual tree.
+    [RelayCommand]
+    private void SetLayout(string size)
+    {
+        if (int.TryParse(size, out var n) && n is >= 1 and <= 8)
+            LayoutSize = n;
+    }
+
+    private async Task ApplyLayoutSizeAsync(int n)
+    {
         CurrentPage = 0; // page size changed → repaginate from the first page
         if (ActiveLayout is { } a)
         {
@@ -256,7 +335,9 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     {
         if (layout is null || (ActiveLayout is { } cur && cur.Id == layout.Id)) return;
         ActiveLayout = layout;
+        _suppressLayoutSize = true;
         LayoutSize = layout.GridSize;
+        _suppressLayoutSize = false;
         CurrentPage = 0; // new layout → start at its first page
         await PersistActiveLayoutAsync(layout.Id.Value).ConfigureAwait(true);
         await RefreshTilesAsync(CancellationToken.None).ConfigureAwait(true);
@@ -341,6 +422,109 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         try { await _userSettings.UpdateAsync(_userSettings.Current with { ActiveLayoutId = id }).ConfigureAwait(true); }
         catch (Exception ex) { _logger.LogWarning(ex, "Persisting active layout failed"); }
         finally { _suppressSettingsRefresh = false; }
+    }
+
+    // --- Multi-select + actions (camera-actions feature) ---------------------
+
+    [RelayCommand]
+    private void ToggleSelectionMode() => IsSelectionMode = !IsSelectionMode;
+
+    // System Back leaves multi-select (dropping the picks) before leaving the grid.
+    public bool TryGoBack()
+    {
+        if (!IsSelectionMode)
+            return false;
+        IsSelectionMode = false;
+        return true;
+    }
+
+    partial void OnIsSelectionModeChanged(bool value)
+    {
+        foreach (var tile in Tiles)
+        {
+            tile.IsSelectionMode = value;
+            if (!value) tile.IsSelected = false;
+        }
+        if (!value) ActionStatus = null;
+        RecomputeSelection();
+    }
+
+    [RelayCommand]
+    private void SelectAll()
+    {
+        foreach (var tile in Tiles) tile.IsSelected = true;
+    }
+
+    [RelayCommand]
+    private void ClearSelection()
+    {
+        foreach (var tile in Tiles) tile.IsSelected = false;
+    }
+
+    private void AttachSelection(CameraTileViewModel tile)
+    {
+        tile.IsSelectionMode = IsSelectionMode;
+        tile.SelectionChanged = RecomputeSelection;
+    }
+
+    private void RecomputeSelection() => SelectedCount = Tiles.Count(t => t.IsSelected);
+
+    [RelayCommand]
+    private async Task RunActionAsync(CameraAction? action)
+    {
+        if (action is null) return;
+        var cameras = Tiles.Where(t => t.IsSelected).Select(t => t.Camera).ToList();
+        if (cameras.Count == 0) return;
+
+        if (action.RequireConfirmation)
+        {
+            var ok = await _dialogs.ConfirmAsync(
+                action.Name,
+                string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.ConfirmManyFormat"], action.Name, cameras.Count),
+                Localizer.Instance["Actions.Run"], Localizer.Instance["Common.Cancel"]).ConfigureAwait(true);
+            if (!ok) return;
+        }
+
+        ActionStatus = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.RunningFormat"], action.Name);
+        IReadOnlyList<CameraActionResult> results;
+        try
+        {
+            results = await _actionRunner.RunManyAsync(action, cameras, CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Action '{Action}' run failed", action.Name);
+            results = Array.Empty<CameraActionResult>();
+        }
+
+        var okCount = results.Count(r => r.Success);
+        var failCount = results.Count - okCount;
+        foreach (var f in results.Where(r => !r.Success))
+            _logger.LogWarning("Action '{Action}' failed on {Camera}: {Error}", action.Name, f.CameraId, f.Error);
+
+        SetTransientStatus(
+            failCount == 0
+                ? string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.ResultOkFormat"], okCount)
+                : okCount == 0
+                    ? string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.ResultFailedFormat"], failCount)
+                    : string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.ResultMixedFormat"], okCount, failCount));
+    }
+
+    // Show a status line in the action bar, then clear it after a few seconds
+    // unless another run replaced it in the meantime.
+    private void SetTransientStatus(string message)
+    {
+        ActionStatus = message;
+        var token = ++_statusToken;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(true); }
+            catch (Exception) { return; }
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_statusToken == token) ActionStatus = null;
+            });
+        });
     }
 
     private void ReplaceLayoutInList(GridLayout updated)
@@ -496,16 +680,18 @@ public sealed partial class GridPageViewModel : ViewModelBase,
                 try { await existing.DisposeAsync().ConfigureAwait(true); }
                 catch (Exception ex) { _logger.LogWarning(ex, "Error releasing stale tile for {Camera}", camera.Name); }
 
-                var rebuilt = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>());
+                var rebuilt = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _router, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>());
                 rebuilt.SetInitialQuality(quality);
+                AttachSelection(rebuilt);
                 Tiles.Insert(idx, rebuilt);
                 try { await rebuilt.ActivateAsync(ct).ConfigureAwait(true); }
                 catch (Exception ex) { _logger.LogWarning(ex, "Failed to activate rebuilt tile for {Camera}", camera.Name); }
                 continue;
             }
 
-            var tile = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>());
+            var tile = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _router, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>());
             tile.SetInitialQuality(quality);
+            AttachSelection(tile);
             Tiles.Add(tile);
             try { await tile.ActivateAsync(ct).ConfigureAwait(true); }
             catch (Exception ex) { _logger.LogWarning(ex, "Failed to activate tile for {Camera}", camera.Name); }

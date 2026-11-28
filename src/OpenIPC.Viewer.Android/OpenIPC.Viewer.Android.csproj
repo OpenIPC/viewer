@@ -5,7 +5,7 @@
          12.0.3 is published for net10.0-android36.0 only. Other projects stay on
          net9.0 — .NET 10 SDK builds both. -->
     <TargetFramework>net10.0-android</TargetFramework>
-    <SupportedOSPlatformVersion>31</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ApplicationId>org.openipc.viewer</ApplicationId>
@@ -30,7 +30,15 @@
          individually, which sidesteps the broken store. The CI build now also
          hard-verifies APK integrity (unzip -t) so a corrupt APK can't ship again. -->
     <AndroidUseAssemblyStore>false</AndroidUseAssemblyStore>
-    <RuntimeIdentifiers>android-arm;android-arm64;android-x64</RuntimeIdentifiers>
+    <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
+    <!-- Sign with the old JAR scheme (v1) next to v2, and leave v3 off. apksigner
+         drops v1 as soon as minSdkVersion >= 24, which is correct for stock Android
+         but not for the modified AOSP on cheap Android 8.1 head units: one of those
+         refused a v2+v3-only package with "There was a problem parsing the package"
+         (the dialog for a package whose certificates the parser could not collect).
+         v1 costs a few hundred KB of digests; v3 buys nothing without key rotation. -->
+    <AndroidApkSignerAdditionalArguments>--v1-signing-enabled true --v3-signing-enabled false</AndroidApkSignerAdditionalArguments>
+
     <!--
       FFmpeg native libs are produced by tools/build-ffmpeg-android.sh from
       upstream git.ffmpeg.org (tag n7.1), cross-compiled for arm64-v8a,
@@ -55,6 +63,23 @@
     -->
     <NoWarn>$(NoWarn);NU1903;XA0141</NoWarn>
   </PropertyGroup>
+
+  <!--
+    Per-ABI APKs are published one RID at a time
+    (`-r android-arm -p:RuntimeIdentifiers=android-arm` — the plural is what the
+    Android SDK reads to decide which lib/<abi> folders go in), and that RID
+    must not travel down to the referenced net9.0 libraries: they resolve it
+    against the portable RID graph and try to restore
+    Microsoft.NETCore.App.Runtime.linux-bionic-arm, which Microsoft does not
+    publish for 32-bit ARM — the restore fails before anything is built. The
+    Android head takes its runtime from the android workload instead, so dropping
+    the property at the project-reference boundary costs nothing.
+  -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <GlobalPropertiesToRemove>RuntimeIdentifier;RuntimeIdentifiers</GlobalPropertiesToRemove>
+    </ProjectReference>
+  </ItemDefinitionGroup>
 
   <!--
     ONVIF SOAP on Android is a known limitation. The ONVIF client (Onvif.Core
@@ -101,21 +126,25 @@
   </ItemGroup>
 
   <!--
-    FFmpeg natives for android-arm, android-arm64 and android-x64. Built by
+    FFmpeg natives for android-arm64 + android-x64. Built by
     tools/build-ffmpeg-android.sh (cross-compile from upstream git.ffmpeg.org,
     pinned to n7.1 matching FFmpeg.AutoGen 7.1.1). The Condition guards against
     contributors without local NDK builds — empty directory means the APK
     ships without FFmpeg natives and video playback throws
     FfmpegNativeLibsMissingException at runtime, but the build still succeeds.
-    CI cache hits the same paths; misses run the build script for all three ABIs.
+    CI cache hits the same paths; misses run the build script for both ABIs.
   -->
   <ItemGroup>
-    <AndroidNativeLibrary Include="..\..\runtimes\android-arm\native\*.so"
-                          Abi="armeabi-v7a"
-                          Condition="Exists('..\..\runtimes\android-arm\native')" />
     <AndroidNativeLibrary Include="..\..\runtimes\android-arm64\native\*.so"
                           Abi="arm64-v8a"
                           Condition="Exists('..\..\runtimes\android-arm64\native')" />
+    <!-- 32-bit ARM. Android 8.1 head units (Cortex-A7 / 8227L class) are
+         armeabi-v7a only, and an APK without a matching lib/<abi> is refused
+         outright by the package installer — "App not installed", with no
+         further explanation offered to the user. -->
+    <AndroidNativeLibrary Include="..\..\runtimes\android-arm\native\*.so"
+                          Abi="armeabi-v7a"
+                          Condition="Exists('..\..\runtimes\android-arm\native')" />
     <!-- Most Windows-host emulators are x86_64; ship those natives too when
          the build script produced them. arm64 emulators (Apple Silicon hosts)
          pick the matching ABI automatically. -->

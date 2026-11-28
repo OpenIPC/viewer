@@ -48,4 +48,21 @@ public sealed class DiscoveredDeviceTests
         var device = new DiscoveredDevice("10.0.0.5", protocols, Array.Empty<int>());
         Assert.Equal(expected, device.Confidence);
     }
+
+    [Theory]
+    // A printer answering _ipp + its web UI, no camera signal → filtered out.
+    [InlineData(DiscoveryProtocol.Printer | DiscoveryProtocol.Http | DiscoveryProtocol.Mdns, false)]
+    [InlineData(DiscoveryProtocol.Printer, false)]
+    // Plain hosts without a printer fingerprint stay in.
+    [InlineData(DiscoveryProtocol.Rtsp, true)]
+    [InlineData(DiscoveryProtocol.Http | DiscoveryProtocol.Mdns, true)]
+    // A printer flag never wins over a real camera signal (RTSP/ONVIF/Majestic).
+    [InlineData(DiscoveryProtocol.Printer | DiscoveryProtocol.Rtsp, true)]
+    [InlineData(DiscoveryProtocol.Printer | DiscoveryProtocol.Onvif, true)]
+    public void IsProbablyCamera_FiltersPrintersUnlessCameraSignalPresent(
+        DiscoveryProtocol protocols, bool expected)
+    {
+        var device = new DiscoveredDevice("10.0.0.5", protocols, Array.Empty<int>());
+        Assert.Equal(expected, device.IsProbablyCamera);
+    }
 }
