@@ -1,3 +1,5 @@
+using System;
+using System.Runtime.Versioning;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -38,7 +40,8 @@ public sealed class RecordingForegroundService : Service
 
         if (action == ActionStop)
         {
-            StopForeground(StopForegroundFlags.Remove);
+            // The flags overload is API 24; the compat wrapper covers everything older.
+            ServiceCompat.StopForeground(this, ServiceCompat.StopForegroundRemove);
             StopSelf();
             return StartCommandResult.NotSticky;
         }
@@ -49,21 +52,33 @@ public sealed class RecordingForegroundService : Service
 
         // ServiceCompat.StartForeground is the API-level-aware wrapper —
         // on Android 14+ it requires the type bitmask to match the manifest.
+        // Service types only exist from Android 10 (API 29); on 8.1/9 the
+        // wrapper ignores the bitmask, so pass 0 there.
+        var serviceType = OperatingSystem.IsAndroidVersionAtLeast(29)
+            ? (int)ForegroundService.TypeDataSync
+            : 0;
+
         ServiceCompat.StartForeground(
             this,
             NotificationId,
             notification,
-            (int)ForegroundService.TypeDataSync);
+            serviceType);
 
         return StartCommandResult.Sticky;
     }
 
     private void EnsureChannel()
     {
-        // NotificationChannel is required since Android 8 (API 26); below
-        // that this no-ops and the notification still appears.
-        if (Build.VERSION.SdkInt < BuildVersionCodes.O) return;
+        // NotificationChannel is required since Android 8 (API 26); below that this no-ops and the
+        // notification still appears. The body is a separate method because naming the type is
+        // enough to throw ClassNotFoundException on a system that predates it.
+        if (!OperatingSystem.IsAndroidVersionAtLeast(26)) return;
+        CreateChannel();
+    }
 
+    [SupportedOSPlatform("android26.0")]
+    private void CreateChannel()
+    {
         var channel = new NotificationChannel(
             ChannelId,
             "Recording",

@@ -59,6 +59,18 @@ internal static class Composition
                 cfg["Recording:FfmpegPath"]);
         });
 
+        // Timelapse (private) — archive stills + assemble to MP4 via ffmpeg.
+        // Desktop-only (subprocess); mobile has no ffmpeg exec.
+        services.AddSingleton<OpenIPC.Viewer.Core.Timelapse.ITimelapseService>(sp =>
+        {
+            var cfg = sp.GetRequiredService<IConfiguration>();
+            return new OpenIPC.Viewer.Video.Timelapse.FfmpegTimelapseService(
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Platform.IFileSystem>(),
+                sp.GetRequiredService<ILoggerFactory>(),
+                cfg["Recording:FfmpegPath"]);
+        });
+
         // Notifications (Phase 19.3) — Telegram-style corner toasts with the app's
         // own sound, or native Windows toasts (Settings → Notification style).
         // Registered before AddSharedServices so it wins over the TryAdd Null fallback.

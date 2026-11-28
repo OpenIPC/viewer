@@ -59,6 +59,11 @@ internal static class Composition
         services.AddSingleton<OpenIPC.Viewer.Core.Archive.IClipExporter,
             OpenIPC.Viewer.Video.Recording.LibavformatClipExporter>();
 
+        // Cloud alerts while the app is closed: a UnifiedPush distributor (ntfy …), not Google's
+        // services — the phones this runs on often have none.
+        services.AddSingleton<OpenIPC.Viewer.Core.Streq.IPushTransport>(
+            _ => new Push.UnifiedPushTransport(context));
+
         services.AddSharedServices();
 
         var provider = services.BuildServiceProvider(validateScopes: true);

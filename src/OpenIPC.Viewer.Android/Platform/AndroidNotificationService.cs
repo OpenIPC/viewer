@@ -1,7 +1,9 @@
+using System;
+using System.Runtime.Versioning;
 using System.Threading;
 using Android.App;
 using Android.Content;
-using Android.OS;
+using AndroidX.Core.App;
 using OpenIPC.Viewer.Core.Notifications;
 
 namespace OpenIPC.Viewer.Android.Platform;
@@ -20,11 +22,18 @@ public sealed class AndroidNotificationService : INotificationService
     public AndroidNotificationService(Context context)
     {
         _context = context;
-        CreateChannel();
+        // Channels arrived in Android 8 (API 26). Below that the class does not exist at all, and
+        // reaching the code that names it is enough to throw ClassNotFoundException — which is why
+        // the call sits behind the check and the body lives in a method of its own. Getting this
+        // wrong took the whole app down at startup on Android 7: the service is built during
+        // composition, so the crash landed in Application.onCreate before any window existed.
+        if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            CreateChannel();
     }
 
     public bool IsAvailable => true;
 
+    [SupportedOSPlatform("android26.0")]
     private void CreateChannel()
     {
         if (_context.GetSystemService(Context.NotificationService) is not NotificationManager mgr) return;
@@ -39,13 +48,16 @@ public sealed class AndroidNotificationService : INotificationService
     {
         if (_context.GetSystemService(Context.NotificationService) is not NotificationManager mgr) return;
 
-        var notification = new Notification.Builder(_context, ChannelId)
-            .SetContentTitle(request.Title)!
-            .SetContentText(request.Body)!
-            .SetSmallIcon(global::Android.Resource.Drawable.IcDialogInfo)!
-            .SetAutoCancel(true)!
-            .Build();
+        // NotificationCompat, not Notification.Builder: the channel-aware constructor is API 26+,
+        // while the compat builder posts on both sides of that line — it simply ignores the channel
+        // id where channels do not exist.
+        var builder = new NotificationCompat.Builder(_context, ChannelId);
+        builder.SetContentTitle(request.Title);
+        builder.SetContentText(request.Body);
+        builder.SetSmallIcon(global::Android.Resource.Drawable.IcDialogInfo);
+        builder.SetAutoCancel(true);
+        builder.SetPriority(NotificationCompat.PriorityDefault);
 
-        mgr.Notify(Interlocked.Increment(ref _nextId), notification);
+        mgr.Notify(Interlocked.Increment(ref _nextId), builder.Build()!);
     }
 }

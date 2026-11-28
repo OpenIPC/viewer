@@ -1,5 +1,6 @@
 using System;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
@@ -19,14 +20,23 @@ namespace OpenIPC.Viewer.Android;
     // presenter). The flag stays for the platforms where it is still honoured; the two paths are
     // written not to double-count. StateHidden keeps the keyboard down until the user taps a field.
     WindowSoftInputMode = SoftInput.AdjustResize | SoftInput.StateHidden,
+    // A scanned streq://pair QR must reach the app that is already open, not start a second copy
+    // of it on top: SingleTask routes the link to the running activity (OnNewIntent).
+    LaunchMode = LaunchMode.SingleTask,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize
                           | ConfigChanges.UiMode | ConfigChanges.Density)]
+// The Streq panel's pairing QR and «Открыть в приложении» button: streq://pair?code=…&api=…
+[IntentFilter(
+    new[] { Intent.ActionView },
+    Categories = new[] { Intent.CategoryDefault, Intent.CategoryBrowsable },
+    DataScheme = "streq",
+    DataHost = "pair")]
 // MainLauncher above adds the phone/tablet LAUNCHER entry; this one puts the app on the
 // Android TV home screen (shown with android:banner). The leanback and touchscreen
 // uses-feature entries in AndroidManifest.xml keep it installable on TV boxes.
 [IntentFilter(
-    new[] { global::Android.Content.Intent.ActionMain },
-    Categories = new[] { global::Android.Content.Intent.CategoryLeanbackLauncher })]
+    new[] { Intent.ActionMain },
+    Categories = new[] { Intent.CategoryLeanbackLauncher })]
 public sealed class MainActivity : AvaloniaMainActivity
 {
     // All composition + early-startup work runs in MainApplication.OnCreate
@@ -41,6 +51,19 @@ public sealed class MainActivity : AvaloniaMainActivity
         // Android TV: text fields open the keyboard on OK instead of on D-pad focus.
         Platform.TvSoftKeyboard.Install(this);
 
+        // Pairing names the session after the device; "localhost" is what the machine name is here.
+        OpenIPC.Viewer.App.Services.StreqSignIn.DeviceName =
+            $"{Build.Manufacturer} {Build.Model}".Trim();
+
+        // Started by a scanned pairing QR. A link arriving while the app already runs comes through
+        // Avalonia's activation instead (App subscribes); offering the same link twice is harmless.
+        if (savedInstanceState is null)
+            OpenIPC.Viewer.App.Services.PairingLinkInbox.Offer(Intent?.DataString);
+
+        // Started by tapping a cloud alert: the app opens on its frame once the shell is up.
+        if (savedInstanceState is null && Push.CloudAlertNotifier.TryRead(Intent) is { } alert)
+            OpenIPC.Viewer.App.Services.CloudAlertInbox.Offer(alert);
+
         // Request the mic (Phase 17.6 push-to-talk) and notifications (Phase 19.3)
         // permissions up front. Denied → those features degrade gracefully.
         var wanted = new System.Collections.Generic.List<string>();
@@ -49,9 +72,35 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
             CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) != Permission.Granted)
             wanted.Add(global::Android.Manifest.Permission.PostNotifications);
+        // Storage only up to Android 10: needed there for a recordings folder outside
+        // the app sandbox; later versions ignore the permission (maxSdkVersion=29).
+        if (!OperatingSystem.IsAndroidVersionAtLeast(30) &&
+            CheckSelfPermission(global::Android.Manifest.Permission.WriteExternalStorage) != Permission.Granted)
+            wanted.Add(global::Android.Manifest.Permission.WriteExternalStorage);
         if (wanted.Count > 0)
             RequestPermissions(wanted.ToArray(), 1906);
     }
+
+    // A cloud alert tapped while the app already runs (SingleTask routes it here, not to OnCreate).
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (Push.CloudAlertNotifier.TryRead(intent) is { } alert)
+            OpenIPC.Viewer.App.Services.CloudAlertInbox.Offer(alert);
+    }
+
+    // Returning from the background has come back with the page drawn on top of itself — controls
+    // stacked in one corner, whole rows missing. The tree is intact, only its arranged positions are
+    // stale, and nothing left in it is dirty enough for Avalonia to redo the pass on its own.
+    protected override void OnResume()
+    {
+        base.OnResume();
+        OpenIPC.Viewer.App.Services.LayoutRefresh.Request();
+    }
+
+    // System Back is not handled here: Avalonia raises TopLevel.BackRequested,
+    // and MainView walks it up the app's levels (sheets first) before letting it
+    // fall through to the activity.
 
     protected override void OnDestroy()
     {
