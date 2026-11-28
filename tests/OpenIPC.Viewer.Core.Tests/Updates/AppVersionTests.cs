@@ -13,9 +13,9 @@ public sealed class AppVersionTests
     [Theory]
     [InlineData("0.3.19", "0.3.19")]
     [InlineData("v0.3.10-rc2", "0.3.10-rc2")]
-    [InlineData("0.3.17-vendor1", "0.3.17-vendor1")]
+    [InlineData("0.3.17-hf1", "0.3.17-hf1")]
     [InlineData("0.3.19-4-gabc1234", "0.3.19")]
-    [InlineData("0.3.17-vendor1-5-gabc1234-dirty", "0.3.17-vendor1")]
+    [InlineData("0.3.17-hf1-5-gabc1234-dirty", "0.3.17-hf1")]
     [InlineData("0.3.10-rc.2", "0.3.10-rc2")]
     public void Parses_tags_and_git_describe(string text, string expected) =>
         Assert.Equal(expected, V(text).ToString());
@@ -36,9 +36,9 @@ public sealed class AppVersionTests
     [InlineData("0.3.10-rc1", "0.3.10-rc2")]
     [InlineData("0.3.10-rc2", "0.3.10")]
     [InlineData("0.3.10-beta1", "0.3.10-rc1")]
-    [InlineData("0.3.17", "0.3.17-vendor1")]
-    [InlineData("0.3.17-vendor1", "0.3.17-vendor2")]
-    [InlineData("0.3.17-vendor2", "0.3.18-vendor1")]
+    [InlineData("0.3.17", "0.3.17-hf1")]
+    [InlineData("0.3.17-hf1", "0.3.17-hf2")]
+    [InlineData("0.3.17-hf2", "0.3.18-hf1")]
     [InlineData("0.3.19", "0.3.19-3-gabc1234")]
     public void Orders_older_before_newer(string older, string newer)
     {

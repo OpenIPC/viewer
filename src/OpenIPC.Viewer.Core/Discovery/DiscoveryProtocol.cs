@@ -13,4 +13,6 @@ public enum DiscoveryProtocol
     Majestic = 4, // positive Majestic HTTP fingerprint (/api/v1/config.json)
     Rtsp = 8,     // RTSP port answered (554/8554)
     Http = 16,    // plain HTTP port answered (80/8080)
+    Printer = 32, // NEGATIVE fingerprint — host answered a printer/scanner mDNS
+                  // service (_ipp/_printer/_scanner/…). Almost certainly not a camera.
 }

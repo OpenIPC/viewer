@@ -184,7 +184,11 @@ public sealed class SubnetSweepDiscoverySource : IDiscoverySource
                 protocols |= DiscoveryProtocol.Onvif;
         }
 
-        if (protocols == DiscoveryProtocol.None)
+        // Emit only hosts with a positive camera signal — an open RTSP port or a
+        // Majestic fingerprint. A bare HTTP host (printer web UI, NAS, router,
+        // access point) answers :80 but is not a camera, so drop it here rather
+        // than dumping it on the user to sort out.
+        if (!protocols.HasFlag(DiscoveryProtocol.Rtsp) && !protocols.HasFlag(DiscoveryProtocol.Majestic))
             return null;
         // A positive fingerprint names the device — the dialog shows the label
         // instead of "(unknown model)". ONVIF gets no label here: its real

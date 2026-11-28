@@ -57,42 +57,42 @@ public sealed class UpdateFeedTests
         Assert.Null(r.FindAsset(UpdatePlatforms.MacOs, "arm64")!.Sha256);
     }
 
-    // A release manifest (see ManifestUpdateFeed); unknown fields are ignored.
+    // Sample latest.json manifest fixture.
     private const string ManifestJson = """
         {
-          "version": "0.3.17-vendor1",
+          "version": "0.3.17-hf1",
           "publishedAt": "2026-10-17T21:53:36+00:00",
           "files": [
             { "platform": "android", "label": "arm64", "hint": "…",
-              "file": "openipc-viewer-0.3.17-vendor1-arm64.apk", "size": 36000000,
-              "sha256": "1111111111111111111111111111111111111111111111111111111111111111" },
+              "file": "openipc-viewer-0.3.17-hf1-c36a27a-arm64.apk", "size": 36456685,
+              "sha256": "bd7f996dc568a56541e05cdb725c9d5e9ab00fabc3c7fb3846b6e36529c86fa1" },
             { "platform": "android", "label": "armv7",
-              "file": "openipc-viewer-0.3.17-vendor1-armv7.apk", "size": 35000000,
-              "sha256": "2222222222222222222222222222222222222222222222222222222222222222" },
+              "file": "openipc-viewer-0.3.17-hf1-c36a27a-armv7.apk", "size": 34917247,
+              "sha256": "b2d3e19bbc73e909f95b8308abaefba9d3c4ef45346986395c54588777414f4f" },
             { "platform": "windows", "label": "Windows x64",
-              "file": "openipc-viewer-0.3.17-vendor1-win-x64.zip", "size": 205000000,
-              "sha256": "3333333333333333333333333333333333333333333333333333333333333333" },
+              "file": "openipc-viewer-0.3.17-hf1-c36a27a-win-x64.zip", "size": 205076502,
+              "sha256": "7147a77c590b9ce120b4fee7b8370e825a659341beb1e62f27913e0faa2b2fdf" },
             { "platform": "linux", "label": "Linux x64",
-              "file": "openipc-viewer-0.3.17-vendor1-linux-x64.tar.gz", "size": 177000000,
-              "sha256": "4444444444444444444444444444444444444444444444444444444444444444" }
+              "file": "openipc-viewer-0.3.17-hf1-c36a27a-linux-x64.tar.gz", "size": 177719665,
+              "sha256": "60d8334048d4276991a20beac89233380c2fa551721132223c3134fe11bb365a" }
           ],
-          "features": [ "extra" ]
+          "features": [ "pairing" ]
         }
         """;
 
     [Fact]
     public void Manifest_files_resolve_next_to_the_manifest()
     {
-        var url = new Uri("https://updates.example.com/viewer/latest.json");
+        var url = new Uri("https://releases.example.com/downloads/viewer/latest.json");
         var r = ManifestUpdateFeed.Parse(ManifestJson, url)!;
 
-        Assert.Equal("0.3.17-vendor1", r.Version.ToString());
+        Assert.Equal("0.3.17-hf1", r.Version.ToString());
         Assert.Null(r.PageUrl);
         var win = r.FindAsset(UpdatePlatforms.Windows, "x64")!;
         Assert.Equal(
-            "https://updates.example.com/viewer/openipc-viewer-0.3.17-vendor1-win-x64.zip",
+            "https://releases.example.com/downloads/viewer/openipc-viewer-0.3.17-hf1-c36a27a-win-x64.zip",
             win.Url.AbsoluteUri);
-        Assert.Equal(205000000, win.Size);
+        Assert.Equal(205076502, win.Size);
         Assert.NotNull(r.FindAsset(UpdatePlatforms.Linux, "x64"));
         Assert.NotNull(r.FindAsset(UpdatePlatforms.Android, "armv7"));
         Assert.Null(r.FindAsset(UpdatePlatforms.Android, "x64"));
@@ -100,7 +100,7 @@ public sealed class UpdateFeedTests
 
     [Theory]
     [InlineData("github:OpenIPC/viewer", typeof(GithubReleaseFeed))]
-    [InlineData("https://updates.example.com/viewer/latest.json", typeof(ManifestUpdateFeed))]
+    [InlineData("https://releases.example.com/downloads/viewer/latest.json", typeof(ManifestUpdateFeed))]
     public void Factory_reads_the_build_property(string spec, Type expected)
     {
         using var http = new HttpClient();

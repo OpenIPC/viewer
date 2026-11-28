@@ -103,6 +103,22 @@ public sealed class OnvifCoreClient : IOnvifClient
         }
     }
 
+    public async Task<Uri?> GetSnapshotUriAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct)
+    {
+        var media = await OpenMediaAsync(endpoint).ConfigureAwait(false);
+        try
+        {
+            var uri = await media.GetSnapshotUriAsync(profileToken).ConfigureAwait(false);
+            // Optional in Profile S — no still endpoint means no thumbnail, not
+            // an error the caller has to handle.
+            return string.IsNullOrWhiteSpace(uri?.Uri) ? null : new Uri(uri!.Uri, UriKind.Absolute);
+        }
+        finally
+        {
+            CloseQuietly(media);
+        }
+    }
+
     public async Task ContinuousMoveAsync(OnvifEndpoint endpoint, string profileToken, PtzVelocity velocity, TimeSpan? timeout, CancellationToken ct)
     {
         var ptz = await OpenPtzAsync(endpoint).ConfigureAwait(false);

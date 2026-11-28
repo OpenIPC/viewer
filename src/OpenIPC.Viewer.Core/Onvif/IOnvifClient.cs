@@ -16,6 +16,11 @@ public interface IOnvifClient
     Task<IReadOnlyList<MediaProfile>> GetProfilesAsync(OnvifEndpoint endpoint, CancellationToken ct);
     Task<Uri> GetStreamUriAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct);
 
+    // JPEG still endpoint for a profile. Cameras that are not OpenIPC/Majestic
+    // have no /image.jpg, so this is the only cheap way to get a thumbnail out
+    // of them. Returns null when the camera does not advertise one.
+    Task<Uri?> GetSnapshotUriAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct);
+
     Task ContinuousMoveAsync(OnvifEndpoint endpoint, string profileToken, PtzVelocity velocity, TimeSpan? timeout, CancellationToken ct);
     Task StopPtzAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct);
     Task<IReadOnlyList<PtzPreset>> GetPresetsAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct);

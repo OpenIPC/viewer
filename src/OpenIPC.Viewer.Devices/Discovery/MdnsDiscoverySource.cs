@@ -30,6 +30,14 @@ public sealed class MdnsDiscoverySource : IDiscoverySource
         "_rtsp._tcp.local",
         "_http._tcp.local",
         "_onvif._tcp.local",
+        // Printer/scanner services — queried on purpose so a device that answers
+        // them is tagged as a printer (negative fingerprint) and filtered out.
+        "_ipp._tcp.local",
+        "_ipps._tcp.local",
+        "_printer._tcp.local",
+        "_pdl-datastream._tcp.local",
+        "_scanner._tcp.local",
+        "_uscan._tcp.local",
     };
 
     private readonly INetworkInterfaceProvider _nics;
@@ -200,12 +208,23 @@ public sealed class MdnsDiscoverySource : IDiscoverySource
         return new DiscoveredDevice(ipv4, protocols, ports, Name: name);
     }
 
+    private static readonly string[] PrinterTokens =
+        { "_ipp", "_ipps", "_printer", "_pdl-datastream", "_scanner", "_uscan" };
+
     private static DiscoveryProtocol ProtocolsFromName(string name)
     {
         var p = DiscoveryProtocol.None;
         if (name.Contains("_rtsp", StringComparison.OrdinalIgnoreCase)) p |= DiscoveryProtocol.Rtsp;
         if (name.Contains("_http", StringComparison.OrdinalIgnoreCase)) p |= DiscoveryProtocol.Http;
         if (name.Contains("_onvif", StringComparison.OrdinalIgnoreCase)) p |= DiscoveryProtocol.Onvif;
+        foreach (var token in PrinterTokens)
+        {
+            if (name.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                p |= DiscoveryProtocol.Printer;
+                break;
+            }
+        }
         return p;
     }
 

@@ -660,10 +660,14 @@ internal sealed class FfmpegVideoSession : IVideoSession
 
     private unsafe void BuildOpts(AVDictionary** opts)
     {
+        // UDP cannot cross a tunnel: a loopback address means the stream is being carried through a
+        // brokered TCP socket, and RTP over UDP would negotiate ports back to the camera's own
+        // address — which is exactly the address this machine cannot reach. The user's transport
+        // choice is about their LAN, so it is honoured there and only there.
+        var overTunnel = _options.RtspUri.IsLoopback;
         var transport = _options.Transport switch
         {
-            RtspTransport.Tcp => "tcp",
-            RtspTransport.Udp => "udp",
+            RtspTransport.Udp when !overTunnel => "udp",
             _ => "tcp",
         };
         ffmpeg.av_dict_set(opts, "rtsp_transport", transport, 0);

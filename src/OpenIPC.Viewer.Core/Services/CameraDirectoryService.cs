@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenIPC.Viewer.Core.Access;
 using OpenIPC.Viewer.Core.Analytics;
 using OpenIPC.Viewer.Core.Entities;
 using OpenIPC.Viewer.Core.Persistence;
@@ -10,33 +11,65 @@ using OpenIPC.Viewer.Core.Platform;
 
 namespace OpenIPC.Viewer.Core.Services;
 
-public sealed class CameraDirectoryService : ICameraCredentialsProvider
+public sealed class CameraDirectoryService : ICameraCredentialsProvider, Ssh.ISshEndpointResolver
 {
     private readonly ICameraRepository _cameras;
     private readonly IGroupRepository _groups;
     private readonly ISecretsStore _secrets;
     private readonly Settings.IUserSettingsAccessor? _settings;
     private readonly ILayoutRepository? _layouts;
+    private readonly ICameraActionRepository? _actions;
+    // Access-config (interim RBAC) gate. Null or unrestricted → today's behavior:
+    // the full camera list, no filtering. When an .ovac governs the run and a
+    // user has signed in, the list is scoped to that user's allowed cameras. This
+    // is the single chokepoint both the Live grid and the Library read through.
+    private readonly ICurrentUserSession? _session;
+    // Куда стучаться по SSH: сама камера, если она в этой сети, иначе туннель через облако. Null —
+    // приложение собрано без облачной части, и остаётся ровно прежнее поведение.
+    private readonly RemoteAccess.ICameraEndpoints? _endpoints;
 
     public CameraDirectoryService(
         ICameraRepository cameras,
         IGroupRepository groups,
         ISecretsStore secrets,
         Settings.IUserSettingsAccessor? settings = null,
-        ILayoutRepository? layouts = null)
+        ILayoutRepository? layouts = null,
+        ICameraActionRepository? actions = null,
+        ICurrentUserSession? session = null,
+        RemoteAccess.ICameraEndpoints? endpoints = null)
     {
         _cameras = cameras;
         _groups = groups;
         _secrets = secrets;
         _settings = settings;
         _layouts = layouts;
+        _actions = actions;
+        _session = session;
+        _endpoints = endpoints;
     }
 
-    public Task<IReadOnlyList<Camera>> ListAsync(CancellationToken ct) =>
-        _cameras.GetAllAsync(ct);
+    public async Task<IReadOnlyList<Camera>> ListAsync(CancellationToken ct)
+    {
+        var all = await _cameras.GetAllAsync(ct).ConfigureAwait(false);
+        if (_session is null || _session.IsUnrestricted)
+            return all;
 
-    public Task<Camera?> GetAsync(CameraId id, CancellationToken ct) =>
-        _cameras.GetAsync(id, ct);
+        var visible = new List<Camera>(all.Count);
+        foreach (var c in all)
+            if (_session.CanSee(c.Id))
+                visible.Add(c);
+        return visible;
+    }
+
+    public Task<Camera?> GetAsync(CameraId id, CancellationToken ct)
+    {
+        // Deny resolution of a camera the signed-in user isn't allowed to see, so
+        // an out-of-scope id (stale layout tile, deep link) can't leak a camera
+        // outside the user's subset. Unrestricted runs always pass.
+        if (_session is { IsUnrestricted: false } && !_session.CanSee(id))
+            return Task.FromResult<Camera?>(null);
+        return _cameras.GetAsync(id, ct);
+    }
 
     // Group ops are thin pass-throughs — the repo already enforces
     // FK cascade on delete, so removing a group nulls cameras' GroupId
@@ -222,6 +255,9 @@ public sealed class CameraDirectoryService : ICameraCredentialsProvider
         await _secrets.RemoveAsync(PasswordKey(id), ct).ConfigureAwait(false);
         await _secrets.RemoveAsync(SshUsernameKey(id), ct).ConfigureAwait(false);
         await _secrets.RemoveAsync(SshPasswordKey(id), ct).ConfigureAwait(false);
+        // FK is not enforced app-wide, so clean up the camera's own actions here.
+        if (_actions is not null)
+            await _actions.RemoveForCameraAsync(id, ct).ConfigureAwait(false);
         await _cameras.RemoveAsync(id, ct).ConfigureAwait(false);
     }
 
@@ -262,6 +298,19 @@ public sealed class CameraDirectoryService : ICameraCredentialsProvider
             return null;
         // Per-camera port wins; otherwise the global default from settings, then 22.
         var port = camera.SshPort ?? _settings?.SshDefaultPort ?? Ssh.SshEndpoint.DefaultPort;
+
+        // Вне локальной сети SSH идёт через туннель: адрес становится loopback-ом, а всё остальное —
+        // логин, ключи, действия — тем же самым. Координатор при этом отдаёт shell только владельцу
+        // устройства: гранта на него не хватает никакого.
+        if (_endpoints is not null)
+        {
+            var at = await _endpoints
+                .ResolveAsync(camera, RemoteAccess.TunnelService.Ssh, ct, lanPort: port)
+                .ConfigureAwait(false);
+            return new Ssh.SshEndpoint(
+                at.Host, at.Port, creds.Username, new Ssh.SshAuth.Password(creds.Password));
+        }
+
         return new Ssh.SshEndpoint(
             camera.Host, port, creds.Username, new Ssh.SshAuth.Password(creds.Password));
     }

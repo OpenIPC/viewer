@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenIPC.Viewer.Core.Entities;
 using OpenIPC.Viewer.Core.Platform;
+using OpenIPC.Viewer.Core.RemoteAccess;
 using OpenIPC.Viewer.Core.Services;
 using OpenIPC.Viewer.Core.Settings;
 
@@ -20,6 +21,7 @@ public sealed class RecordingService : IAsyncDisposable
     private readonly IFileSystem _fs;
     private readonly CameraDirectoryService _cameras;
     private readonly IUserSettingsAccessor? _userSettings;
+    private readonly IRemoteAccessRouter? _router;
 
     private readonly object _gate = new();
     private readonly Dictionary<CameraId, Handle> _active = new();
@@ -39,13 +41,15 @@ public sealed class RecordingService : IAsyncDisposable
         IRecordingRepository repo,
         IFileSystem fs,
         CameraDirectoryService cameras,
-        IUserSettingsAccessor? userSettings = null)
+        IUserSettingsAccessor? userSettings = null,
+        IRemoteAccessRouter? router = null)
     {
         _recorder = recorder;
         _repo = repo;
         _fs = fs;
         _cameras = cameras;
         _userSettings = userSettings;
+        _router = router;
     }
 
     public bool IsRecording(CameraId id)
@@ -84,11 +88,24 @@ public sealed class RecordingService : IAsyncDisposable
             root,
             Slug(camera.Name),
             DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        // Same route the live view takes: a camera watched "via cloud" has a LAN
+        // address this network cannot reach, and recording from it failed silently.
+        var rtspUri = camera.RtspMainUri;
+        if (_router is not null)
+        {
+            var resolved = await _router.ResolveAsync(camera, ct).ConfigureAwait(false);
+            if (resolved.Path == RemoteAccessPath.Offline)
+                throw new InvalidOperationException($"Camera {camera.Name} is not reachable");
+            if (resolved.Path == RemoteAccessPath.KeyChanged)
+                throw new InvalidOperationException($"Camera {camera.Name}: the cloud claims a key that was not accepted");
+            rtspUri = resolved.StreamUri;
+        }
+
         Directory.CreateDirectory(dir);
 
         var options = new RecordingOptions(
             CameraId: id,
-            RtspUri: camera.RtspMainUri,
+            RtspUri: rtspUri,
             Credentials: creds,
             OutputDirectory: dir,
             FilenamePattern: "cam_%Y%m%d_%H%M%S.mp4",
@@ -210,7 +227,7 @@ public sealed class RecordingService : IAsyncDisposable
     private static Recording NewRow(CameraId cam, string path, DateTime started) =>
         new(RecordingId.New(), cam, path, started, EndedAt: null, SizeBytes: 0, Codec: null, HasMotion: false);
 
-    private static string Slug(string name)
+    internal static string Slug(string name)
     {
         var chars = new List<char>(name.Length);
         foreach (var raw in name.ToLowerInvariant())

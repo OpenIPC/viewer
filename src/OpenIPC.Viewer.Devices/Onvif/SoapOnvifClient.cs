@@ -201,6 +201,20 @@ public sealed class SoapOnvifClient : IOnvifClient
         return new Uri(uri, UriKind.Absolute);
     }
 
+    public async Task<Uri?> GetSnapshotUriAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct)
+    {
+        var media = await ResolveServiceAsync(endpoint, ServiceKind.Media, ct).ConfigureAwait(false);
+        var reqBody =
+            $"<trt:GetSnapshotUri xmlns:trt=\"{Trt}\">" +
+            $"<trt:ProfileToken>{Escape(profileToken)}</trt:ProfileToken></trt:GetSnapshotUri>";
+
+        var body = await CallAuthedAsync(media, endpoint, $"{Trt}/GetSnapshotUri", reqBody, ct).ConfigureAwait(false);
+        var uri = Value(body, "Uri");
+        // Optional in Profile S — a camera without a still endpoint answers with
+        // an empty Uri (or a fault the caller already turned into an exception).
+        return string.IsNullOrWhiteSpace(uri) ? null : new Uri(uri, UriKind.Absolute);
+    }
+
     // --- PTZ service --------------------------------------------------------
 
     public async Task ContinuousMoveAsync(OnvifEndpoint endpoint, string profileToken, PtzVelocity velocity, TimeSpan? timeout, CancellationToken ct)

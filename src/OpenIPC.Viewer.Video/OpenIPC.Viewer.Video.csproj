@@ -59,6 +59,19 @@
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
       <Visible>false</Visible>
     </Content>
+    <!-- ffmpeg carries no extension, so the *.so* glob above misses it. Same role as
+         ffmpeg.exe on Windows: the subprocess recorder and the clip-exporter shell out
+         to it. Without it a packaged linux-x64 build falls back to whatever ffmpeg is on
+         PATH — and no current distro ships 7.x — so recording and export fail on exactly
+         the machines the self-contained archive was meant to serve. fetch-ffmpeg-linux.sh
+         already drops the binary next to the .so. -->
+    <Content Include="..\..\runtimes\linux-x64\native\ffmpeg"
+             Condition="Exists('..\..\runtimes\linux-x64\native\ffmpeg')">
+      <Link>runtimes\linux-x64\native\ffmpeg</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      <Visible>false</Visible>
+    </Content>
     <Content Include="..\..\runtimes\osx-arm64\native\*.dylib"
              Condition="Exists('..\..\runtimes\osx-arm64\native')">
       <Link>runtimes\osx-arm64\native\%(Filename)%(Extension)</Link>
