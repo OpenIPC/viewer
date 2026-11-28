@@ -233,7 +233,9 @@ public class CloudCameraSyncTests
         var byNode = new Dictionary<string, Camera>();
         foreach (var c in await env.Cameras.GetAllAsync(CancellationToken.None))
             byNode[(await env.Secret(StreqSecretKeys.CloudNodeId(c.Id.ToString())))!] = c;
-        // What the first version left behind, and one somebody has since renamed.
+        // What the first version left behind (no CloudName secret, whole node id as name), and one somebody has since renamed.
+        foreach (var c in byNode.Values)
+            await env.Secrets.RemoveAsync(StreqSecretKeys.CloudName(c.Id.ToString()), CancellationToken.None);
         await env.Cameras.UpdateAsync(
             byNode["node_0ab4837889cd47f5a8b3acc64fdae91d"] with { Name = "node_0ab4837889cd47f5a8b3acc64fdae91d" },
             CancellationToken.None);

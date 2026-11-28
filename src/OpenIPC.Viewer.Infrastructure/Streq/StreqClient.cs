@@ -22,10 +22,7 @@ public sealed class StreqClient : IStreqClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     // The notification service's contract is spelled camelCase and its bodies are newer than the
     // coordinator's habit of binding anything — so what goes there is written the way it is specified.
