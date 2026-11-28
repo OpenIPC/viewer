@@ -22,9 +22,10 @@ Built with .NET 9 / 10 and Avalonia 12.
 - **Live RTSP** — h264 / h265, software + hardware decode (D3D11VA / VAAPI /
   VideoToolbox / Android MediaCodec), auto-reconnect, auto SD/HD switching.
 - **Multi-camera grid** — up to 25 streams, tabbed layouts with their own
-  grid size, drag-reorder that sticks per layout, fullscreen kiosk mode, and a
-  *Live | Stills* switch for a low-cost mode (periodic HTTP snapshots instead
-  of video).
+  grid size, drag-reorder that sticks per layout, fullscreen kiosk mode, custom
+  per-camera SSH quick-action buttons, and a *Live | Stills* switch for a
+  low-bandwidth snapshot mode (with private stills archiving and one-click MP4
+  **timelapse** generation).
 - **Single-camera view** — PTZ joystick for sweeping plus a step keypad for
   framing (one nudge per press, home position, move speed), presets,
   telemetry overlay, snapshot to disk + share. Which PTZ controls appear is
@@ -43,9 +44,9 @@ Built with .NET 9 / 10 and Avalonia 12.
   as soon as it opens, recognises OpenIPC by its web fingerprint, and adds
   each result with one click; an opt-in deep scan sweeps subnets and IP
   ranges for cameras that announce nothing.
-- **Camera library** — dense list with search by name / IP / group, status
-  filters with live counts, a pager, and a per-row menu (edit, device tools,
-  files, which layouts the camera is in).
+- **Camera library** — dense list with live camera thumbnails, search by name /
+  IP / group, status filters with live counts, a pager, and a per-row menu
+  (edit, device tools, files, timelapse, which layouts the camera is in).
 - **Recording & archive** — segmented MP4 (video copied without re-encoding;
   desktop transcodes audio to AAC so G.711 cameras record cleanly). Recordings
   are grouped by day with camera / period / motion-only filters and an activity
@@ -63,8 +64,20 @@ Built with .NET 9 / 10 and Avalonia 12.
   RTSP backchannel.
 - **Majestic integration** — read / apply config with diff preview, raw JSON
   editor, RTMP push, day / night / auto mode.
-- **Device tools** — SSH terminal, remote file manager, reboot / clock / log
-  snapshots over SSH.
+- **Device tools** — SSH terminal (with multi-line safe paste, selection handles,
+  color themes and scrollback), remote SCP file manager, reboot / clock / log
+  snapshots over SSH, and user-defined SSH **camera actions** runnable from the
+  live grid.
+- **Cloud remote access (Streq)** — pair with a one-time code or `streq://pair`
+  QR link (*Settings → Cloud*) to reach cameras outside the LAN: live video,
+  ONVIF/PTZ, Majestic config and SSH automatically route over LAN → cloud
+  relay/tunnel, with TOFU node-key pinning, opt-in account camera sync, and
+  background detection alerts on Android via **UnifiedPush** (e.g. `ntfy`).
+  Works with both the hosted coordinator and self-hosted instances.
+- **Access control (`access.ovac`)** — optional encrypted multi-user roster
+  (*Settings → Advanced → Access control*) for shared operator or guard PCs:
+  startup sign-in gate, per-user camera subsets, granular action permissions,
+  optional pinned Simple mode, and quick user switching.
 - **Health & status** — unified per-camera verdict (online / attention /
   offline) across grid, library and a Health Center overview.
 - **Notifications** — alerts for motion and detections with thresholds (AI
@@ -77,15 +90,21 @@ Built with .NET 9 / 10 and Avalonia 12.
   in Windows Credential Manager on Windows and in the app's encrypted secrets
   store elsewhere — and on Windows also via the default mail client (MAPI) or
   classic Outlook.
-- **Desktop niceties** — tray icon with quick actions, optional
-  close-to-tray, choice of start page (Library or Live) and startup layout,
-  light/dark themes with accent colors.
+- **Appearance & Simple / Advanced mode** — System / Light / Dark theme
+  selector, custom accent colors, dark native Windows title bars, and a
+  **Simple / Advanced** interface switch (*Settings → Appearance*) that hides
+  SSH, ISP tuning and low-level stream fields for everyday viewing.
+- **Desktop niceties** — tray icon with quick actions, optional close-to-tray,
+  optional single-instance mode, choice of start page (Library or Live) and
+  startup layout.
 - **Camera groups**, English / Russian UI (runtime switch), responsive layout
-  (sidebar on desktop, bottom tab strip and bottom sheets on phones).
-- **Android TV** — D-pad navigation with a built-in on-screen keyboard for the
-  remote, plus encrypted LAN camera copy from a PC (*Settings → Cameras*) so
-  you don't have to retype camera credentials on the TV. Ships for both 64-bit
-  (`arm64`) and 32-bit (`armeabi-v7a`) Android TV devices.
+  (sidebar on desktop, 4-tab bottom bar + *More* screen and sheets on phones).
+- **Android & Android TV** — runs down to **Android 7.0 (`API 24`)** with v1+v2
+  APK signing for older tablets, TV boxes and car head units. Full D-pad
+  navigation with a built-in on-screen keyboard for TV remotes, plus encrypted
+  LAN camera transfer from a PC (*Settings → Cameras*) so you don't have to
+  retype credentials on the TV. Ships as separate `arm64`, 32-bit
+  `armeabi-v7a`, and `x86_64` APKs.
 - **Web console (self-host)** — run the same binary with `--server-only` for a
   browser UI to your cameras over the LAN: live grid with saved layouts, PTZ,
   network discovery, camera management, config backup, and accounts with
@@ -123,8 +142,8 @@ installer is required for the beta — download, extract, run:
 | Windows x64 | `openipc-viewer-win-x64.zip` | extract, run `OpenIPC.Viewer.Desktop.exe` (accept the SmartScreen prompt — builds are unsigned for now) |
 | Linux x64 | `openipc-viewer-linux-x64.tar.gz` | extract, `chmod +x`, run `./OpenIPC.Viewer.Desktop` |
 | macOS arm64 | `openipc-viewer-osx-arm64.tar.gz` | extract, right-click the app → *Open* (Gatekeeper blocks unsigned builds on first launch) |
-| Android arm64 | `org.openipc.viewer-Signed.apk` | sideload on Android 12+ (not on Google Play yet) |
-| Android armeabi-v7a | `org.openipc.viewer-arm-Signed.apk` | 32-bit Android TV and boxes (many TCL Google TVs). Phones want the arm64 one |
+| Android arm64 | `org.openipc.viewer-Signed.apk` | sideload on Android 7.0+ phones & 64-bit tablets/TVs (not on Google Play yet) |
+| Android armeabi-v7a | `org.openipc.viewer-arm-Signed.apk` | 32-bit Android 7.0+ TVs, boxes and head units (many TCL Google TVs). Phones want the arm64 one |
 | Android x64 | `org.openipc.viewer-x64-Signed.apk` | the same for emulators and x86-64 Android devices — phones want the arm64 one |
 
 Each build is self-contained (bundles the .NET runtime), so there's nothing
@@ -233,17 +252,17 @@ TestFlight signing arrives in the release-polish phase.
 
 ```
 src/
-  OpenIPC.Viewer.Core/            netstandard2.1 — domain, no IO, no UI, no package deps
-  OpenIPC.Viewer.Infrastructure/  net9.0         — SQLite, secrets, decoder factories
-  OpenIPC.Viewer.Video/           net9.0         — FFmpeg pipeline (FFmpeg.AutoGen + SkiaSharp)
+  OpenIPC.Viewer.Core/            netstandard2.1 — domain, access, Streq contracts (no IO, no UI, no package deps)
+  OpenIPC.Viewer.Infrastructure/  net9.0         — SQLite, secrets, .ovac access, Streq cloud, update feeds
+  OpenIPC.Viewer.Video/           net9.0         — FFmpeg pipeline, recording, clip export, timelapse
   OpenIPC.Viewer.Analytics/       net9.0         — ONNX object detection (Microsoft.ML.OnnxRuntime)
   OpenIPC.Viewer.Devices/         net9.0         — ONVIF, Majestic HTTP, SSH, discovery sources
   OpenIPC.Viewer.App/             net9.0         — Avalonia views and viewmodels (cross-platform)
   OpenIPC.Viewer.Composition/     net9.0         — shared DI registrations (used by every head)
   OpenIPC.Viewer.Web/             net9.0         — Kestrel host + REST API for the self-hosted console
   OpenIPC.Viewer.Web.Client/      —              — React + Vite SPA, built and embedded into the Web dll
-  OpenIPC.Viewer.Desktop/         net9.0         — Win/Lin/Mac host, classic-window lifetime
-  OpenIPC.Viewer.Android/         net10.0-android — Android host (min API 31), foreground-service recording
+  OpenIPC.Viewer.Desktop/         net9.0         — Win/Lin/Mac host, tray, URL scheme, server-only mode
+  OpenIPC.Viewer.Android/         net10.0-android — Android host (min API 24), UnifiedPush, foreground recording
   OpenIPC.Viewer.iOS/             net10.0-ios     — iOS host (min 16), foreground-only recording
 tests/
   OpenIPC.Viewer.Core.Tests/           xUnit
@@ -290,7 +309,8 @@ Inside the root:
 logs/openipc-viewer-{date}.log    rolling daily, 7-day retention
 appsettings.json                  optional override over the one shipped with the app
 usersettings.json                 settings written by the in-app Settings page
-openipc-viewer.db                 SQLite (cameras, recordings metadata, events)
+openipc-viewer.db                 SQLite (cameras, layouts, actions, recordings metadata, events)
+access.ovac                       optional encrypted multi-user access control roster
 secrets.bin / secrets.salt        encrypted credential fallback (used when no native keystore)
 snapshots/{camera}/*.jpg          manual snapshots
 recordings/                       MP4 segments (Linux/macOS may override via XDG_VIDEOS_DIR / ~/Movies)

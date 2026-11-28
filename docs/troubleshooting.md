@@ -65,12 +65,20 @@ permanently once and it goes away (or re-add the camera).
 
 ## Android
 
-**"App not installed" / "package appears to be corrupt".** Check you took
-`org.openipc.viewer-Signed.apk` (arm64) — the `-x64-` one is for emulators and
-won't install on a phone. `v0.3.4` and `v0.3.6` shipped broken APKs; any later
-release is fine. If Android reports a conflict with an installed package, the
-old build was signed with a different key: uninstall it first (export your
-config from *Settings → Backup & restore* beforehand).
+**"App not installed" / "There was a problem parsing the package".** Pick the
+APK matching your device's CPU:
+- `org.openipc.viewer-Signed.apk` (`arm64-v8a`) — modern phones and 64-bit tablets/TVs.
+- `org.openipc.viewer-arm-Signed.apk` (`armeabi-v7a`) — 32-bit Android TV boxes (many TCL Google TVs) and Android 7–8.1 head units.
+- `org.openipc.viewer-x64-Signed.apk` (`x86_64`) — emulators and x86 tablets.
+
+Requires **Android 7.0 (API 24)** or newer. If Android reports a signature
+conflict with an already-installed build, uninstall the old one first (export
+your config from *Settings → Cameras* beforehand).
+
+**Cloud push alerts don't arrive in the background.** Android alerts use
+**UnifiedPush** rather than Google Play Services. Install and configure a
+UnifiedPush distributor app (such as `ntfy`) on the phone before enabling alerts
+in *Settings → Cloud*.
 
 **Recording stops when app goes to background.** Foreground service
 notification was dismissed by the user. Android kills services whose

@@ -40,6 +40,11 @@ doesn't reappear even if you later delete every camera.
 
 ## Tuning
 
+- **Settings → Appearance → Interface mode** — *Simple* hides SSH, ISP tuning,
+  raw config editors and technical stream fields for everyday viewing;
+  *Advanced* unlocks the full engineering UI.
+- **Settings → Appearance → Theme & Accent color** — choose *System*, *Dark*, or
+  *Light* and pick a custom accent color.
 - **Settings → Appearance → Start page** — open on the Library (default) or
   straight on Live. When starting on Live, *Layout at startup* picks the
   layout it opens on; *Last used* keeps whatever was open when you quit.
@@ -48,13 +53,22 @@ doesn't reappear even if you later delete every camera.
   recordings.
 - **Settings → Video → Default RTSP transport** — `tcp` is the safer default
   on lossy networks. Switch to `udp` only if you've ruled out packet loss.
+- **Settings → Cloud** — pair with a one-time code or `streq://pair` QR link
+  (against the hosted Streq coordinator or your own self-hosted URL) to reach
+  bound cameras outside your LAN and receive UnifiedPush alerts on Android.
+- **Settings → Advanced → Access control** — create an encrypted `access.ovac`
+  roster with per-user camera subsets and permissions for shared workstations.
 - **Settings → Advanced → Verbose logging** — flips Serilog's minimum level
   to Debug live, no restart needed. Useful when something doesn't connect
   and you want to see why before pinging an issue.
 
-## Moving to another machine
+## Moving to another machine or TV
 
-*Settings → Backup & restore → Export…* writes cameras and layouts to a single
+On the same LAN, *Settings → Cameras → Share on network* opens a temporary
+encrypted transfer with a short verification code so another PC, phone, or
+Android TV can pull your cameras and credentials directly without copying files.
+
+For offline backups or scripting, *Settings → Cameras → Export…* writes cameras and layouts to a single
 JSON; *Import…* reads it back on the other machine, showing a preview of how
 many cameras and layouts will be added or updated before it commits. Layouts
 are matched by name, so importing the same file twice doesn't duplicate tabs.
