@@ -1,0 +1,59 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenIPC.Viewer.Core.RemoteAccess;
+
+/// <summary>What a camera answers on. Mirrors the coordinator's NodeServiceKind.</summary>
+public enum TunnelService
+{
+    /// <summary>RTSP — the stream itself.</summary>
+    Rtsp,
+
+    /// <summary>ONVIF — PTZ, profiles, events.</summary>
+    Onvif,
+
+    /// <summary>The camera's own HTTP: web UI and Majestic config.</summary>
+    Http,
+
+    /// <summary>SSH. The coordinator gives this to the device owner alone.</summary>
+    Ssh,
+}
+
+/// <summary>A local address that reaches a camera service through the cloud.</summary>
+/// <remarks>
+/// Always on loopback. It exists because the code above it speaks in hosts and ports — ffmpeg takes
+/// a URL, ONVIF takes an endpoint, SSH takes a host — and none of them can be handed a socket.
+/// </remarks>
+public sealed record TunnelEndpoint(string Host, int Port);
+
+/// <summary>
+/// Reaches a camera service from outside its LAN, without this app being on the overlay.
+///
+/// <para>
+/// The coordinator brokers a socket to one port of one node and stays out of what crosses it: the
+/// camera's own credentials are used by the code above, not by the cloud. Everything that already
+/// works on the LAN — ONVIF, Majestic, SSH — works through this unchanged, pointed at loopback.
+/// </para>
+/// <para>
+/// It is the path that works everywhere rather than the fastest one: bytes go through the hub. A
+/// direct path is a later upgrade for a client that becomes an overlay node itself, and the code
+/// above will not be able to tell the difference.
+/// </para>
+/// </summary>
+public interface ICameraTunnel
+{
+    /// <summary>
+    /// Opens (or reuses) a tunnel to the camera's service and returns the local address to talk to.
+    /// <c>null</c> when there is no way in: the camera is not enrolled in the cloud, does not
+    /// advertise this service, or the account may not use it.
+    /// </summary>
+    /// <param name="cloudNodeId">The Streq node id stored for the camera at enrolment.</param>
+    Task<TunnelEndpoint?> OpenAsync(string cloudNodeId, TunnelService service, CancellationToken ct);
+
+    /// <summary>
+    /// The same, for a camera the app knows: the cloud node id was stored when it was enrolled, and
+    /// callers should not have to carry it around. <c>null</c> when the camera was never enrolled.
+    /// </summary>
+    Task<TunnelEndpoint?> OpenForCameraAsync(string cameraId, TunnelService service, CancellationToken ct);
+}

@@ -24,6 +24,17 @@ internal sealed class InMemoryHostKeyStore : ISshHostKeyStore
     }
 }
 
+/// <summary>A key guard that has already made up its mind.</summary>
+internal sealed class FixedNodeKeyGuard : OpenIPC.Viewer.Core.Streq.INodeKeyGuard
+{
+    private readonly bool _trusted;
+
+    public FixedNodeKeyGuard(bool trusted) => _trusted = trusted;
+
+    public Task<bool> IsTrustedAsync(OpenIPC.Viewer.Core.Entities.Camera camera, CancellationToken ct) =>
+        Task.FromResult(_trusted);
+}
+
 internal sealed class FakeUserSettings : IUserSettingsAccessor
 {
     public string? RecordingsDirectoryOverride => null;
