@@ -2,7 +2,8 @@
 # tools/build-ffmpeg-android.sh
 #
 # Cross-compiles FFmpeg n7.1 from upstream (git.ffmpeg.org) for the Android
-# ABIs the app supports: arm64-v8a (phones), armeabi-v7a (32-bit Android TV),
+# ABIs the app supports: arm64-v8a (default real-device ABI), armeabi-v7a
+# (32-bit Android TVs and Android 8.1 head units / Cortex-A7)
 # and x86_64 (most emulators on Windows/Linux hosts). Outputs land in:
 #   runtimes/android-arm64/native/   — picked up by AndroidNativeLibrary glob
 #   runtimes/android-arm/native/       in src/OpenIPC.Viewer.Android.csproj
@@ -20,8 +21,9 @@
 #
 # Local usage:
 #   ANDROID_NDK_HOME=/path/to/ndk ./tools/build-ffmpeg-android.sh
-#   BUILD_ABIS=arm ./tools/build-ffmpeg-android.sh        # single ABI
-#   BUILD_ABIS="aarch64 arm x86_64" ...                   # explicit (= default)
+#   BUILD_ABIS=aarch64 ./tools/build-ffmpeg-android.sh    # single ABI
+#   BUILD_ABIS="aarch64 armv7a x86_64" ...                 # explicit (= default)
+#   BUILD_ABIS=armv7a ...                                 # 32-bit ARM (alias: arm)
 #
 # CI usage: invoked by the android job in .github/workflows/build.yml.
 # Cache key is keyed on FFmpeg version + script hash; cache hit skips the
@@ -31,7 +33,7 @@ set -euo pipefail
 
 FFMPEG_VERSION="${FFMPEG_VERSION:-n7.1}"
 ANDROID_API="${ANDROID_API:-21}"
-BUILD_ABIS="${BUILD_ABIS:-aarch64 arm x86_64}"
+BUILD_ABIS="${BUILD_ABIS:-aarch64 armv7a x86_64}"
 NDK_HOME="${ANDROID_NDK_HOME:?ANDROID_NDK_HOME must be set}"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -57,7 +59,7 @@ NM="$TOOLCHAIN/bin/llvm-nm"
 
 build_one() {
     local abi="$1"
-    local target ff_arch ff_cpu rid
+    local target ff_arch ff_cpu rid extra_cflags=""
 
     case "$abi" in
         aarch64)
@@ -66,14 +68,17 @@ build_one() {
             ff_cpu=armv8-a
             rid=android-arm64
             ;;
-        arm)
+        armv7a|arm)
             # NDK's 32-bit triple is armv7a-linux-androideabi, which is the
-            # armeabi-v7a ABI. TCL G10 and a lot of other Android TV boards
-            # ship a 32-bit userspace, so an arm64-only APK will not install.
+            # armeabi-v7a ABI (32-bit Android TV boards and Android 8.1 head units).
             target=armv7a-linux-androideabi
             ff_arch=arm
             ff_cpu=armv7-a
             rid=android-arm
+            # NEON is what makes software decode watchable on a Cortex-A7, and every
+            # armeabi-v7a Android device made in the last decade has it. FFmpeg still
+            # gates its own NEON paths on runtime CPU detection.
+            extra_cflags="-mfpu=neon -mfloat-abi=softfp"
             ;;
         x86_64)
             target=x86_64-linux-android
@@ -82,7 +87,7 @@ build_one() {
             rid=android-x64
             ;;
         *)
-            echo "Unsupported BUILD_ABI '$abi' (expected: aarch64, arm, x86_64)" >&2
+            echo "Unsupported BUILD_ABI '$abi' (expected: aarch64, armv7a/arm, x86_64)" >&2
             exit 1
             ;;
     esac
@@ -133,7 +138,7 @@ build_one() {
         --strip="$STRIP" \
         --nm="$NM" \
         --sysroot="$TOOLCHAIN/sysroot" \
-        --extra-cflags="-Os -fpic" \
+        --extra-cflags="-Os -fpic $extra_cflags" \
         --extra-ldflags="-Wl,-z,max-page-size=16384" \
         --enable-shared \
         --disable-static \
