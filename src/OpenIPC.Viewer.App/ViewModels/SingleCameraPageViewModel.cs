@@ -30,6 +30,7 @@ namespace OpenIPC.Viewer.App.ViewModels;
 public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDisposable
 {
     private readonly LiveStreamCoordinator _coordinator;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter _router;
     private readonly CameraDirectoryService _directory;
     private readonly IOnvifClient _onvif;
     private readonly IMajesticClient _majestic;
@@ -41,12 +42,19 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     private readonly ISnapshotService _snapshots;
     private readonly AudioMonitor _audio;
     private readonly PushToTalkController _talk;
+    private readonly OpenIPC.Viewer.Core.Persistence.ICameraActionRepository _actionRepo;
+    private readonly ICameraActionRunner _actionRunner;
     private readonly IReachabilityProbe _reachability;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints _endpoints;
+    private readonly Services.ImageViewerFactory _viewerFactory;
+    // The snapshot behind SnapshotPath, kept so "Open" can show it in the app's own viewer.
+    private OpenIPC.Viewer.Core.Snapshots.Snapshot? _lastSnapshot;
     private readonly IAnalyticsEngine _analytics;
     private readonly AnalyticsBootstrap _analyticsBootstrap;
     private readonly ILogger<SingleCameraPageViewModel> _logger;
     private Camera _camera;
     private DispatcherTimer? _recTimer;
+    private int _actionStatusToken;
 
     private IDisposable? _detectionsSub;
     // True when WE attached this camera's frames to the analytics engine (the
@@ -58,6 +66,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // On a stream fault, TCP-probe the camera so we can tell a wedged-but-alive
     // camera (Attention) from one that's truly gone (Offline). Short timeout.
     private static readonly TimeSpan ReachabilityProbeTimeout = TimeSpan.FromSeconds(2);
+
+    // Short on purpose: this runs before the PTZ panel appears, and a camera that is not on this
+    // network should cost a moment, not a pause.
+    private static readonly TimeSpan OnvifProbeTimeout = TimeSpan.FromSeconds(1);
 
     private readonly StreamQuality _quality = StreamQuality.Main;
     private IDisposable? _stateSub;
@@ -248,7 +260,31 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     public ObservableCollection<PtzPreset> Presets { get; } = new();
 
     public string CameraName => _camera.Name;
-    public string HostLabel => _camera.Host;
+
+    // How the stream got here, as the router decided it. Null until the first activation.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HostLabel))]
+    [NotifyPropertyChangedFor(nameof(IsCloudRoute))]
+    private OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath? _streamPath;
+
+    public bool IsCloudRoute =>
+        StreamPath is OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Overlay
+                   or OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Relay
+        || OpenIPC.Viewer.Core.Streq.CloudCameraAddress.IsCloudOnly(_camera.Host);
+
+    /// <summary>
+    /// The line under the camera's name. Its own address while that is what we dial, and "via cloud"
+    /// once the picture is coming through the hub — which is the one thing worth knowing while
+    /// watching it, because that is where the lag is coming from.
+    /// </summary>
+    public string HostLabel => IsCloudRoute ? Localizer.Instance["Common.ViaCloud"] : _camera.Host;
+
+    // --- Camera actions (user-defined SSH commands) --------------------------
+    // Global actions ∪ this camera's own, surfaced as buttons under the video.
+    public ObservableCollection<CameraAction> Actions { get; } = new();
+    public bool HasActions => Actions.Count > 0;
+
+    [ObservableProperty] private string? _actionStatus;
 
     public SingleCameraPageViewModel(
         Camera camera,
@@ -264,14 +300,24 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         ISnapshotService snapshots,
         AudioMonitor audio,
         PushToTalkController talk,
+        OpenIPC.Viewer.Core.Persistence.ICameraActionRepository actionRepo,
+        ICameraActionRunner actionRunner,
+        OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter router,
+        OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints endpoints,
+        Services.ImageViewerFactory viewerFactory,
         IReachabilityProbe reachability,
         IAnalyticsEngine analytics,
         AnalyticsBootstrap analyticsBootstrap,
+        UiModeGate uiMode,
         ILogger<SingleCameraPageViewModel> logger)
     {
+        Ui = uiMode;
         _camera = camera;
+        _actionRepo = actionRepo;
+        _actionRunner = actionRunner;
         _coordinator = coordinator;
         _directory = directory;
+        _router = router;
         _onvif = onvif;
         _majestic = majestic;
         _schema = schema;
@@ -283,6 +329,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         _audio = audio;
         _talk = talk;
         _reachability = reachability;
+        _endpoints = endpoints;
+        _viewerFactory = viewerFactory;
         _analytics = analytics;
         _analyticsBootstrap = analyticsBootstrap;
         _logger = logger;
@@ -338,11 +386,16 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
             PortReachable = reachable;
     }
 
+    // Simple mode keeps only day/night from the Majestic panel and drops the
+    // telemetry badges. Bound directly (Avalonia subscribes weakly), and the
+    // computed flags below are re-raised by OnUserSettingsChanged.
+    public UiModeGate Ui { get; }
+
     // Combined visibility — both the user setting is on AND the session has
     // emitted at least one telemetry tick. Re-raised by both the Telemetry
     // property change (CommunityToolkit auto) and OnUserSettingsChanged.
     public bool ShowTelemetryBadges =>
-        Telemetry is not null && _userSettings.Current.ShowTelemetryOverlay;
+        Telemetry is not null && _userSettings.Current.ShowTelemetryOverlay && Ui.IsAdvanced;
 
     partial void OnTelemetryChanged(SessionTelemetry? value)
         => OnPropertyChanged(nameof(ShowTelemetryBadges));
@@ -390,9 +443,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         try
         {
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            await _majestic.UpdateConfigAsync(endpoint, new MajesticConfigPatch(AudioEnabled: true), cts.Token).ConfigureAwait(true);
+            await MajesticAsync(creds,
+                ep => _majestic.UpdateConfigAsync(ep, new MajesticConfigPatch(AudioEnabled: true), cts.Token),
+                cts.Token).ConfigureAwait(true);
             // Camera restarts its streamer with audio on; reload picks up the new
             // track and HasAudio flips, hiding the hint and showing the speaker.
             await ReloadStreamAsync().ConfigureAwait(true);
@@ -727,8 +781,56 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
         try
         {
-            var creds = await _directory.GetCredentialsAsync(_camera.Id, ct).ConfigureAwait(true);
-            var options = VideoSessionOptions.Default(_camera.RtspMainUri, creds)
+            // Route LAN → overlay → relay → offline (same as grid tiles). On LAN we play
+            // the camera's mainstream directly; both cloud paths override the URI, and
+            // each does it differently. A routing failure falls back to the LAN URI so
+            // a cloud hiccup never blocks a reachable local camera.
+            Uri streamUri = _camera.RtspMainUri;
+            CameraCredentials? creds = await _directory.GetCredentialsAsync(_camera.Id, ct).ConfigureAwait(true);
+            try
+            {
+                var resolved = await _router.ResolveAsync(_camera, ct).ConfigureAwait(true);
+                StreamPath = resolved.Path;
+                if (resolved.Path == OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.LoginRequired)
+                {
+                    // Nothing to dial: say what is missing instead of letting a player fail on it.
+                    ErrorMessage = Localizer.Instance["Streq.CloudCameraNeedsLogin"];
+                    State = SessionState.Failed;
+                    return;
+                }
+                if (resolved.Path == OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.KeyChanged)
+                {
+                    // The person was asked and said no: whatever is behind the new key is not known
+                    // to be this camera, so nothing is played from it.
+                    ErrorMessage = Localizer.Instance["Streq.NodeKeyDeclined"];
+                    State = SessionState.Failed;
+                    return;
+                }
+                if (resolved.Path == OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Relay)
+                {
+                    streamUri = resolved.StreamUri;
+                    creds = null; // relay URL carries its own auth token
+                }
+                else if (resolved.Path == OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Overlay)
+                {
+                    // The camera's own RTSP, readdressed to the loopback port the cloud tunnel
+                    // listens on: same path, same credentials, different host. Creds stay — the
+                    // camera is what authenticates here, and the cloud never sees its password.
+                    //
+                    // Taking this URI is not optional. The router has already opened the tunnel by
+                    // the time it answers, so ignoring the address it came back with leaves the
+                    // tunnel listening with nobody dialling it while ffmpeg blocks on a LAN address
+                    // that is unreachable from here — no error, no log, just "connecting" forever.
+                    streamUri = resolved.StreamUri;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Remote-access routing failed for {Camera}; using LAN URI", _camera.Name);
+                StreamPath = OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Lan;
+            }
+
+            var options = VideoSessionOptions.Default(streamUri, creds)
                 with
                 {
                     Transport = ParseTransport(_userSettings.Current.RtspTransport),
@@ -789,6 +891,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
             // Capability probe in the background — must not block activation.
             _ = ProbeTwoWayAudioAsync(creds, ct);
+
+            await LoadActionsAsync(ct).ConfigureAwait(true);
         }
         finally
         {
@@ -796,17 +900,85 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         }
     }
 
+    private async Task LoadActionsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var actions = await _actionRepo.GetForCameraAsync(_camera.Id, ct).ConfigureAwait(true);
+            Actions.Clear();
+            foreach (var a in actions) Actions.Add(a);
+            OnPropertyChanged(nameof(HasActions));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Loading camera actions failed for {CameraId}", _camera.Id);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RunActionAsync(CameraAction? action)
+    {
+        if (action is null) return;
+
+        if (action.RequireConfirmation)
+        {
+            var ok = await _dialogs.ConfirmAsync(
+                action.Name,
+                string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.ConfirmOneFormat"], action.Name, _camera.Name),
+                Localizer.Instance["Actions.Run"], Localizer.Instance["Common.Cancel"]).ConfigureAwait(true);
+            if (!ok) return;
+        }
+
+        ActionStatus = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Actions.RunningFormat"], action.Name);
+        CameraActionResult result;
+        try
+        {
+            result = await _actionRunner.RunAsync(action, _camera, CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Action '{Action}' run failed", action.Name);
+            SetTransientActionStatus(string.Format(CultureInfo.CurrentCulture,
+                Localizer.Instance["Actions.FailedFormat"], ex.Message));
+            return;
+        }
+
+        if (result.Success)
+        {
+            SetTransientActionStatus(Localizer.Instance["Actions.Done"]);
+        }
+        else
+        {
+            _logger.LogWarning("Action '{Action}' failed on {Camera}: {Error}", action.Name, _camera.Id, result.Error);
+            SetTransientActionStatus(string.Format(CultureInfo.CurrentCulture,
+                Localizer.Instance["Actions.FailedFormat"], result.Error ?? "?"));
+        }
+    }
+
+    private void SetTransientActionStatus(string message)
+    {
+        ActionStatus = message;
+        var token = ++_actionStatusToken;
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(true); }
+            catch (Exception) { return; }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_actionStatusToken == token) ActionStatus = null;
+            });
+        });
+    }
+
     private async Task InitMajesticAsync(CameraCredentials? creds, CancellationToken ct)
     {
-        var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
-
         // Trust the persisted flag if set; otherwise probe and persist on success.
         bool reachable = _camera.IsMajestic;
         if (!reachable)
         {
             try
             {
-                reachable = await _majestic.PingAsync(endpoint, ct).ConfigureAwait(true);
+                reachable = await MajesticAsync(creds, ep => PingOrThrowAsync(ep, ct), ct).ConfigureAwait(true);
                 if (reachable)
                 {
                     await _directory.SetIsMajesticAsync(_camera.Id, true, CancellationToken.None).ConfigureAwait(true);
@@ -825,7 +997,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
         try
         {
-            var (cfg, info) = await GetMajesticStateAsync(endpoint, ct).ConfigureAwait(true);
+            var (cfg, info) = await MajesticAsync(creds, ep => GetMajesticStateAsync(ep, ct), ct)
+                .ConfigureAwait(true);
             MajesticConfig = cfg;
             MajesticInfo = info;
             CurrentNightMode = cfg.NightMode;
@@ -925,9 +1098,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
                 RtmpUrl: DraftRtmpUrl != MajesticConfig.RtmpUrl ? DraftRtmpUrl : null);
 
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            await _majestic.UpdateConfigAsync(endpoint, patch, cts.Token).ConfigureAwait(true);
+            await MajesticAsync(creds, ep => _majestic.UpdateConfigAsync(ep, patch, cts.Token), cts.Token)
+                .ConfigureAwait(true);
 
             ApplyStatus = Localizer.Instance["CameraPage.AppliedRestarting"];
             // ReloadStreamAsync -> ActivateAsync -> InitMajesticAsync refreshes
@@ -1015,9 +1188,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         {
             var updated = _schema.ApplyEdits(MajesticConfig.RawJson, edits);
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await _majestic.UpdateRawConfigAsync(endpoint, updated, cts.Token).ConfigureAwait(true);
+            await MajesticAsync(creds, ep => _majestic.UpdateRawConfigAsync(ep, updated, cts.Token), cts.Token)
+                .ConfigureAwait(true);
 
             // Keep local state current without a stream-disrupting reload, and
             // re-baseline the rows so the "modified" markers clear.
@@ -1074,9 +1247,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         {
             var updated = _schema.ApplyEdits(MajesticConfig.RawJson, edits);
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await _majestic.UpdateRawConfigAsync(endpoint, updated, cts.Token).ConfigureAwait(true);
+            await MajesticAsync(creds, ep => _majestic.UpdateRawConfigAsync(ep, updated, cts.Token), cts.Token)
+                .ConfigureAwait(true);
 
             ApplyStatus = Localizer.Instance["CameraPage.AppliedRestarting"];
             await ReloadStreamAsync().ConfigureAwait(true);
@@ -1112,9 +1285,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         try
         {
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var text = await _majestic.GetMetricsAsync(endpoint, cts.Token).ConfigureAwait(true);
+            var text = await MajesticAsync(creds, ep => _majestic.GetMetricsAsync(ep, cts.Token), cts.Token)
+                .ConfigureAwait(true);
             var samples = PrometheusTextParser.Parse(text);
             Metrics.Clear();
             foreach (var s in samples) Metrics.Add(s);
@@ -1144,7 +1317,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // Visible only when the user opts in via Settings → Advanced. The flag is
     // a property (not [ObservableProperty]) — re-raised from OnUserSettingsChanged
     // so toggling the checkbox while on this page flips the button live.
-    public bool IsRawConfigEditorEnabled => _userSettings.Current.RawConfigEditorEnabled;
+    public bool IsRawConfigEditorEnabled => _userSettings.Current.RawConfigEditorEnabled && Ui.IsAdvanced;
 
     private static readonly System.Text.Json.JsonSerializerOptions PrettyJsonOptions =
         new() { WriteIndented = true };
@@ -1179,9 +1352,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         try
         {
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await _majestic.UpdateRawConfigAsync(endpoint, edited, cts.Token).ConfigureAwait(true);
+            await MajesticAsync(creds, ep => _majestic.UpdateRawConfigAsync(ep, edited, cts.Token), cts.Token)
+                .ConfigureAwait(true);
 
             ApplyStatus = Localizer.Instance["CameraPage.AppliedRestarting"];
             await ReloadStreamAsync().ConfigureAwait(true);
@@ -1253,25 +1426,39 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         }
     }
 
+    // PingAsync reports "not a Majestic camera" by returning false, and MajesticAsync only knows to
+    // look past an address that throws — so make the no a throw. Whatever answered at that address
+    // is not the camera either way, and the retry decides which of the two it was.
+    private async Task<bool> PingOrThrowAsync(MajesticEndpoint ep, CancellationToken ct)
+    {
+        if (!await _majestic.PingAsync(ep, ct).ConfigureAwait(true))
+            throw new InvalidOperationException("Nothing answering as Majestic at this address.");
+        return true;
+    }
+
+    // Both requests go out at once, but only one of them is load-bearing. The config builds the
+    // whole panel; info is the model / firmware line in the header. Awaiting them together meant a
+    // firmware that serves one and not the other left the panel empty behind a bare "HTTP 404" —
+    // every dropdown blank because config.json had in fact arrived and been thrown away.
     private async Task<(MajesticConfig config, MajesticInfo info)> GetMajesticStateAsync(MajesticEndpoint ep, CancellationToken ct)
     {
         var cfgTask = _majestic.GetConfigAsync(ep, ct);
-        var infoTask = _majestic.GetInfoAsync(ep, ct);
-        var config = await cfgTask.ConfigureAwait(false);
+        var infoTask = OptionalInfoAsync(ep, ct);
+        return (await cfgTask.ConfigureAwait(false), await infoTask.ConfigureAwait(false));
+    }
 
-        // info.json is optional metadata (model/firmware) — a firmware that
-        // doesn't serve it must not hide an otherwise editable config.
-        MajesticInfo info;
+    /// <summary>The camera's info, or an empty one. Never throws — see GetMajesticStateAsync.</summary>
+    private async Task<MajesticInfo> OptionalInfoAsync(MajesticEndpoint ep, CancellationToken ct)
+    {
         try
         {
-            info = await infoTask.ConfigureAwait(false);
+            return await _majestic.GetInfoAsync(ep, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            _logger.LogInformation(ex, "Majestic info unavailable for {CameraId}", _camera.Id);
-            info = new MajesticInfo(null, null, null, null);
+            _logger.LogDebug(ex, "Majestic info unavailable for {CameraId}", _camera.Id);
+            return new MajesticInfo(null, null, null, null);
         }
-        return (config, info);
     }
 
     [RelayCommand]
@@ -1290,9 +1477,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         try
         {
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var endpoint = new MajesticEndpoint(_camera.Host, _camera.HttpPort, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await _majestic.SetNightModeAsync(endpoint, mode, cts.Token).ConfigureAwait(true);
+            await MajesticAsync(creds, ep => _majestic.SetNightModeAsync(ep, mode, cts.Token), cts.Token)
+                .ConfigureAwait(true);
             CurrentNightMode = mode;
         }
         catch (Exception ex)
@@ -1304,8 +1491,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
     private async Task InitPtzAsync(CameraCredentials? creds, CancellationToken ct)
     {
-        var port = _camera.OnvifPort ?? 80;
-        var endpoint = OnvifEndpoint.FromHost(_camera.Host, port, creds);
+        var endpoint = await ResolveOnvifEndpointAsync(creds, ct).ConfigureAwait(true);
         Ptz = new PtzController(_onvif, endpoint, _camera.OnvifProfileToken!);
         // The capability probe is several sequential SOAP calls; a camera that
         // half-answers must not stall the presets (or the Majestic setup queued
@@ -1314,6 +1500,67 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         _ = LoadPtzCapabilitiesAsync(Ptz, ct);
         await ReloadPresetsAsync(ct).ConfigureAwait(true);
     }
+
+    // Where to send ONVIF: the camera itself when it is on this network, the cloud tunnel when it is
+    // not. Outside the LAN, PTZ used to be simply absent — the stream came through the relay and
+    // nothing else came at all — and the whole difference is the address this resolves to: the same
+    // ONVIF code then talks to a loopback port that carries the call to the camera.
+    private async Task<OnvifEndpoint> ResolveOnvifEndpointAsync(CameraCredentials? creds, CancellationToken ct)
+    {
+        var at = await _endpoints
+            .ResolveAsync(_camera, OpenIPC.Viewer.Core.RemoteAccess.TunnelService.Onvif, ct)
+            .ConfigureAwait(true);
+        return OnvifEndpoint.FromHost(at.Host, at.Port, creds);
+    }
+
+    // Same question for the camera's own HTTP: Majestic config, night mode, everything the web UI
+    // does. The camera's password goes to the camera either way — the cloud brokers the socket and
+    // does not read what crosses it.
+    //
+    // Every Majestic call goes through here so that a failure against the camera's own LAN address
+    // is not the end of it: that address is reported back to the resolver as not-the-camera and the
+    // call is retried against whatever it resolves to next — the cloud tunnel, for a camera that
+    // lives at another site.
+    //
+    // This is the case it exists for. A camera reached through the cloud keeps the LAN address of
+    // the site it sits at, and the phone looking at it is often on a network of the same shape,
+    // where a *different* device answers on that same 192.168.x.y. A TCP probe cannot tell the two
+    // apart, so the panel spent its whole life talking to a stranger — which answered 404 to
+    // everything while SSH, whose port that stranger did not have open, worked fine.
+    private async Task<T> MajesticAsync<T>(
+        CameraCredentials? creds, Func<MajesticEndpoint, Task<T>> call, CancellationToken ct)
+    {
+        var at = await _endpoints
+            .ResolveAsync(_camera, OpenIPC.Viewer.Core.RemoteAccess.TunnelService.Http, ct)
+            .ConfigureAwait(true);
+        try
+        {
+            return await call(new MajesticEndpoint(at.Host, at.Port, creds)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && IsCameraLanAddress(at))
+        {
+            _endpoints.Invalidate(at);
+            var next = await _endpoints
+                .ResolveAsync(_camera, OpenIPC.Viewer.Core.RemoteAccess.TunnelService.Http, ct)
+                .ConfigureAwait(true);
+
+            // Nothing else to try: no cloud path, so the camera really is unreachable and the
+            // original error is the honest one to report.
+            if (next == at) throw;
+
+            _logger.LogInformation(
+                ex, "Majestic at {Host}:{Port} failed for {Camera}; retrying through {Next}.",
+                at.Host, at.Port, _camera.Id, next.Host + ":" + next.Port);
+            return await call(new MajesticEndpoint(next.Host, next.Port, creds)).ConfigureAwait(true);
+        }
+    }
+
+    private Task MajesticAsync(CameraCredentials? creds, Func<MajesticEndpoint, Task> call, CancellationToken ct) =>
+        MajesticAsync<bool>(creds, async ep => { await call(ep).ConfigureAwait(true); return true; }, ct);
+
+    /// <summary>True when the resolver handed back the camera's own address rather than a tunnel.</summary>
+    private bool IsCameraLanAddress(OpenIPC.Viewer.Core.RemoteAccess.TunnelEndpoint at) =>
+        string.Equals(at.Host, _camera.Host, StringComparison.OrdinalIgnoreCase);
 
     // Best-effort: a camera that cannot describe itself gets the continuous-only
     // profile. The only thing that throws is cancellation — leaving the page.
@@ -1405,6 +1652,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
             var snapshot = await _snapshots
                 .CaptureAsync(_camera, Session, _quality, CancellationToken.None)
                 .ConfigureAwait(true);
+            _lastSnapshot = snapshot;
             SnapshotPath = snapshot.Path;
         }
         catch (Exception ex)
@@ -1416,10 +1664,24 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     }
 
     [RelayCommand]
-    private void OpenSnapshot()
+    private async Task OpenSnapshotAsync()
     {
         var path = SnapshotPath;
         if (string.IsNullOrEmpty(path)) return;
+
+        // There is no shell inside the Android sandbox to hand a path to: Process.Start throws
+        // ErrorStartingProcess and the user gets an error message where they expected their picture.
+        // Show it in the app's own viewer instead — the same one the snapshot gallery opens.
+        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+        {
+            if (_lastSnapshot is not { } snapshot)
+                return;
+            var viewer = _viewerFactory.Create(
+                new[] { new ViewModels.SnapshotViewEntry(snapshot, CameraName) }, 0);
+            await _dialogs.ShowImageViewerAsync(viewer).ConfigureAwait(true);
+            return;
+        }
+
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
@@ -1460,12 +1722,15 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         if (string.IsNullOrEmpty(path)) return;
         try
         {
-            var target = await _dialogs.PickSaveFileAsync(
+            await _dialogs.SaveGeneratedFileAsync(
                 Path.GetFileName(path),
                 Localizer.Instance["Snapshot.SaveAsTitle"],
-                "jpg").ConfigureAwait(true);
-            if (string.IsNullOrEmpty(target)) return;
-            File.Copy(path, target, overwrite: true);
+                "jpg",
+                target =>
+                {
+                    File.Copy(path, target, overwrite: true);
+                    return Task.CompletedTask;
+                }).ConfigureAwait(true);
         }
         catch (Exception ex)
         {

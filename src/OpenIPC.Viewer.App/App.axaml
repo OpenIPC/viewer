@@ -3,15 +3,11 @@
              xmlns:vm="using:OpenIPC.Viewer.App.ViewModels"
              xmlns:pages="using:OpenIPC.Viewer.App.Views.Pages"
              x:Class="OpenIPC.Viewer.App.App"
-             RequestedThemeVariant="Dark">
+             RequestedThemeVariant="Default">
 
-  <Application.Resources>
-    <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://OpenIPC.Viewer.App/Themes/Theme.axaml" />
-      </ResourceDictionary.MergedDictionaries>
-    </ResourceDictionary>
-  </Application.Resources>
+  <!-- Resources (theme tokens + the chosen Light/Dark palette) are merged in
+       App.Initialize before this XAML's styles load, so StaticResource lookups in
+       the styles resolve against the selected palette. -->
 
   <Application.DataTemplates>
     <DataTemplate DataType="vm:GridPageViewModel">
@@ -37,6 +33,9 @@
     </DataTemplate>
     <DataTemplate DataType="vm:SettingsPageViewModel">
       <pages:SettingsPage />
+    </DataTemplate>
+    <DataTemplate DataType="vm:MorePageViewModel">
+      <pages:MorePage />
     </DataTemplate>
   </Application.DataTemplates>
 

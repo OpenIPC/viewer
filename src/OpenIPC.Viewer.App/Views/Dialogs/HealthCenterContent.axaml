@@ -27,7 +27,7 @@
               Background="{StaticResource Bg2Brush}"
               BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
               ToolTip.Tip="{Binding [Health.Refresh], Source={x:Static svc:Localizer.Instance}}">
-        <Path Classes="lucide" Data="{StaticResource IconRadar}"
+        <Path Classes="lucide" Data="{StaticResource IconRefresh}"
               Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
       </Button>
     </Grid>

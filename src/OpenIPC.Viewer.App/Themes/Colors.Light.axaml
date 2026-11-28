@@ -1,0 +1,60 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!--
+    Light palette — same keys as Colors.axaml (dark). App.Initialize merges this
+    one when the user picks the Light theme (Settings → Appearance). Brand /
+    accent / semantic colors match the dark palette; surfaces, borders and text
+    flip to light. Flat top-level keys so {StaticResource ...} resolves.
+  -->
+
+  <!-- Surfaces -->
+  <Color x:Key="Bg0">#e8eaed</Color>
+  <Color x:Key="Bg1">#f2f3f5</Color>
+  <Color x:Key="Bg2">#ffffff</Color>
+  <Color x:Key="Bg3">#e2e4e8</Color>
+
+  <!-- Borders -->
+  <Color x:Key="BorderWeak">#e2e5ea</Color>
+  <Color x:Key="BorderMedium">#cfd4db</Color>
+
+  <!-- Text -->
+  <Color x:Key="TextPrimary">#1a1f27</Color>
+  <Color x:Key="TextSecondary">#5b6573</Color>
+  <Color x:Key="TextTertiary">#8a93a1</Color>
+
+  <!-- Brand -->
+  <Color x:Key="BrandBluePrimary">#5B6CD9</Color>
+  <Color x:Key="BrandBlueLight">#7E8DE8</Color>
+  <Color x:Key="BrandBlueDark">#3D4DB8</Color>
+  <Color x:Key="BrandBlueDeep">#E6E9FB</Color>
+  <Color x:Key="BrandBlueContrast">#141B40</Color>
+
+  <!-- Accent & tint -->
+  <Color x:Key="Accent">#5B6CD9</Color>
+  <Color x:Key="AccentHover">#7E8DE8</Color>
+  <Color x:Key="AccentTint">#E6E9FB</Color>
+
+  <!-- Semantic -->
+  <Color x:Key="Danger">#ef4444</Color>
+  <Color x:Key="Warning">#f59e0b</Color>
+  <Color x:Key="Success">#22c55e</Color>
+
+  <!-- Brushes -->
+  <SolidColorBrush x:Key="Bg0Brush" Color="{StaticResource Bg0}" />
+  <SolidColorBrush x:Key="Bg1Brush" Color="{StaticResource Bg1}" />
+  <SolidColorBrush x:Key="Bg2Brush" Color="{StaticResource Bg2}" />
+  <SolidColorBrush x:Key="Bg3Brush" Color="{StaticResource Bg3}" />
+  <SolidColorBrush x:Key="BorderWeakBrush" Color="{StaticResource BorderWeak}" />
+  <SolidColorBrush x:Key="BorderMediumBrush" Color="{StaticResource BorderMedium}" />
+  <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimary}" />
+  <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondary}" />
+  <SolidColorBrush x:Key="TextTertiaryBrush" Color="{StaticResource TextTertiary}" />
+  <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource Accent}" />
+  <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource AccentHover}" />
+  <SolidColorBrush x:Key="AccentTintBrush" Color="{StaticResource AccentTint}" />
+  <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource Danger}" />
+  <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource Warning}" />
+  <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource Success}" />
+
+</ResourceDictionary>

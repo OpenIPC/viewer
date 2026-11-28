@@ -1,0 +1,109 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OpenIPC.Viewer.App.ViewModels.Dialogs"
+             xmlns:svc="using:OpenIPC.Viewer.App.Services"
+             x:Class="OpenIPC.Viewer.App.Views.Dialogs.CloudAlertContent"
+             x:DataType="vm:CloudAlertViewModel"
+             MaxWidth="560"
+             Background="{StaticResource Bg1Brush}"
+             FontFamily="{StaticResource FontSans}"
+             FontSize="{StaticResource FontSizeBase}"
+             Foreground="{StaticResource TextPrimaryBrush}">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="20" MinWidth="300">
+
+    <!-- What happened, where, when — as the cloud worded it. -->
+    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,12">
+      <TextBlock Text="{Binding Title}"
+                 FontSize="{StaticResource FontSizeLg}"
+                 FontWeight="SemiBold"
+                 TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Body}"
+                 IsVisible="{Binding HasBody}"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 TextWrapping="Wrap" />
+      <TextBlock Foreground="{StaticResource TextTertiaryBrush}"
+                 FontSize="{StaticResource FontSizeSm}">
+        <Run Text="{Binding CameraName}" />
+        <Run Text=" · " />
+        <Run Text="{Binding WhenText}" />
+      </TextBlock>
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" IsVisible="{Binding HasNode}">
+      <StackPanel Spacing="12">
+
+        <!-- The frame. Fetched with this app's session; the push never carries it. -->
+        <Border Background="{StaticResource Bg2Brush}"
+                CornerRadius="8"
+                ClipToBounds="True"
+                MinHeight="180">
+          <Grid>
+            <Image Source="{Binding Snapshot}"
+                   Stretch="Uniform"
+                   MaxHeight="360" />
+            <TextBlock Text="{Binding [CloudAlert.Loading], Source={x:Static svc:Localizer.Instance}}"
+                       IsVisible="{Binding IsLoadingSnapshot}"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding SnapshotMessage}"
+                       IsVisible="{Binding SnapshotMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap" TextAlignment="Center" Margin="16"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+
+        <!-- The camera's last day: tap one to see its frame. -->
+        <StackPanel Spacing="12" IsVisible="{Binding ShowEvents}">
+        <TextBlock Text="{Binding [CloudAlert.Recent], Source={x:Static svc:Localizer.Instance}}"
+                   FontWeight="SemiBold" />
+        <TextBlock Text="{Binding EventsMessage}"
+                   IsVisible="{Binding EventsMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   TextWrapping="Wrap" />
+        <ListBox ItemsSource="{Binding Events}"
+                 SelectedItem="{Binding SelectedEvent, Mode=TwoWay}"
+                 Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:CloudAlertEventRow">
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,2">
+                <TextBlock Grid.Column="0" Text="{Binding TimeText}"
+                           FontFamily="{StaticResource FontMono}"
+                           FontSize="{StaticResource FontSizeSm}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           VerticalAlignment="Center" Margin="0,0,12,0" />
+                <TextBlock Grid.Column="1" Text="{Binding LabelsText}"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Path Grid.Column="2" Classes="lucide" Data="{StaticResource IconImage}"
+                      IsVisible="{Binding HasSnapshot}"
+                      Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14"
+                      VerticalAlignment="Center" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8"
+                HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button Content="{Binding [CloudAlert.OpenCamera], Source={x:Static svc:Localizer.Instance}}"
+              Command="{Binding OpenCameraCommand}"
+              IsVisible="{Binding HasCamera}"
+              Padding="14,6" CornerRadius="6"
+              Background="{StaticResource AccentBrush}" Foreground="White" />
+      <Button Name="CloseButton"
+              Content="{Binding [Common.Close], Source={x:Static svc:Localizer.Instance}}"
+              Padding="14,6"
+              Background="Transparent"
+              BorderBrush="{StaticResource BorderMediumBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Foreground="{StaticResource TextPrimaryBrush}" />
+    </StackPanel>
+
+  </Grid>
+
+</UserControl>

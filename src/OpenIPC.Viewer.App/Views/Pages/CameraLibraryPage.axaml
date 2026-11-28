@@ -155,6 +155,7 @@
                 Stroke="{StaticResource TextPrimaryBrush}" Width="16" Height="16" />
         </Button>
         <Button Command="{Binding AddCameraCommand}"
+                IsVisible="{Binding Access.CanManage}"
                 Padding="12,7"
                 Background="{StaticResource AccentBrush}"
                 Foreground="White"
@@ -220,6 +221,7 @@
                  HorizontalAlignment="Center" />
       <Button Content="{Binding [Common.AddCamera], Source={x:Static svc:Localizer.Instance}}"
               Command="{Binding AddCameraCommand}"
+              IsVisible="{Binding Access.CanManage}"
               Padding="14,8"
               Background="{StaticResource AccentBrush}"
               Foreground="White"
@@ -253,13 +255,15 @@
                         KeyDown="OnCameraCardKeyDown">
                   <Border.ContextFlyout>
                     <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnRowMenuOpening">
-                      <MenuItem Header="{Binding [Library.RowEdit], Source={x:Static svc:Localizer.Instance}}"
+                      <MenuItem Tag="manage"
+                                Header="{Binding [Library.RowEdit], Source={x:Static svc:Localizer.Instance}}"
                                 Click="OnRowEditClick">
                         <MenuItem.Icon>
                           <Path Classes="lucide" Data="{StaticResource IconEdit}" Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14" />
                         </MenuItem.Icon>
                       </MenuItem>
-                      <MenuItem Header="{Binding [Library.RowDevice], Source={x:Static svc:Localizer.Instance}}"
+                      <MenuItem Tag="device"
+                                Header="{Binding [Library.RowDevice], Source={x:Static svc:Localizer.Instance}}"
                                 Click="OnRowDeviceClick">
                         <MenuItem.Icon>
                           <Path Classes="lucide" Data="{StaticResource IconCpu}" Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14" />
@@ -281,8 +285,16 @@
                           <Path Classes="lucide" Data="{StaticResource IconGrid2}" Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14" />
                         </MenuItem.Icon>
                       </MenuItem>
-                      <Separator />
-                      <MenuItem Header="{Binding [Library.RowDelete], Source={x:Static svc:Localizer.Instance}}"
+                      <!-- Timelapse (private, desktop-only): capture stills, then make a video. -->
+                      <MenuItem Tag="timelapse" ToggleType="CheckBox"
+                                Header="{Binding [Library.RowTimelapse], Source={x:Static svc:Localizer.Instance}}"
+                                Click="OnRowTimelapseClick" />
+                      <MenuItem Tag="makevideo"
+                                Header="{Binding [Library.RowMakeVideo], Source={x:Static svc:Localizer.Instance}}"
+                                Click="OnRowMakeVideoClick" />
+                      <Separator Tag="manage" />
+                      <MenuItem Tag="manage"
+                                Header="{Binding [Library.RowDelete], Source={x:Static svc:Localizer.Instance}}"
                                 Foreground="{StaticResource DangerBrush}"
                                 Click="OnRowDeleteClick">
                         <MenuItem.Icon>
@@ -301,14 +313,21 @@
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Preview slot (real stills come later) with the status
-                         dot on its corner. -->
+                    <!-- Live still (pulled once per load, see RefreshThumbnailAsync) with the
+                         status dot on its corner; the camera glyph is the fallback. -->
                     <Panel Grid.Column="0" Width="56" Height="36" Margin="0,0,12,0"
                            ToolTip.Tip="{Binding StatusText}">
-                      <Border Background="{StaticResource Bg0Brush}" CornerRadius="6">
-                        <Path Classes="lucide" Data="{StaticResource IconVideoCam}"
-                              Stroke="{StaticResource TextTertiaryBrush}"
-                              Width="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      <Border Background="{StaticResource Bg0Brush}" CornerRadius="6" ClipToBounds="True">
+                        <Panel>
+                          <Path Classes="lucide" Data="{StaticResource IconVideoCam}"
+                                IsVisible="{Binding !HasThumbnail}"
+                                Stroke="{StaticResource TextTertiaryBrush}"
+                                Width="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <Image Source="{Binding Thumbnail}"
+                                 IsVisible="{Binding HasThumbnail}"
+                                 Stretch="UniformToFill"
+                                 RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </Panel>
                       </Border>
                       <Ellipse Width="11" Height="11"
                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -328,8 +347,12 @@
                                    IsVisible="{Binding HasGroup}"
                                    FontSize="{StaticResource FontSizeSm}"
                                    Foreground="{StaticResource TextSecondaryBrush}" />
+                        <Path Classes="lucide compact-only" Data="{StaticResource IconCloud}"
+                              IsVisible="{Binding IsReachedThroughCloud}"
+                              Stroke="{StaticResource TextTertiaryBrush}"
+                              Width="12" Height="12" VerticalAlignment="Center" />
                         <TextBlock Classes="compact-only"
-                                   Text="{Binding HostAndPort}"
+                                   Text="{Binding SubtitleText}"
                                    FontFamily="{StaticResource FontMono}"
                                    FontSize="{StaticResource FontSizeSm}"
                                    Foreground="{StaticResource TextTertiaryBrush}"
@@ -337,12 +360,20 @@
                       </StackPanel>
                     </StackPanel>
 
-                    <TextBlock Grid.Column="2" Classes="wide-only"
-                               Text="{Binding HostAndPort}"
-                               Margin="16,0,0,0" VerticalAlignment="Center"
-                               FontFamily="{StaticResource FontMono}"
-                               FontSize="{StaticResource FontSizeSm}"
-                               Foreground="{StaticResource TextSecondaryBrush}" />
+                    <!-- The route, not the record: through the cloud the stored address belongs
+                         to the camera's own network and says nothing from here. -->
+                    <StackPanel Grid.Column="2" Classes="wide-only" Orientation="Horizontal" Spacing="5"
+                                Margin="16,0,0,0" VerticalAlignment="Center">
+                      <Path Classes="lucide" Data="{StaticResource IconCloud}"
+                            IsVisible="{Binding IsReachedThroughCloud}"
+                            Stroke="{StaticResource TextSecondaryBrush}"
+                            Width="13" Height="13" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding SubtitleText}"
+                                 VerticalAlignment="Center"
+                                 FontFamily="{StaticResource FontMono}"
+                                 FontSize="{StaticResource FontSizeSm}"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
                     <TextBlock Grid.Column="3" Classes="wide-only"
                                Text="{Binding LayoutsLabel}"
                                ToolTip.Tip="{Binding [Library.RowLayouts], Source={x:Static svc:Localizer.Instance}}"
@@ -352,7 +383,9 @@
                                Foreground="{StaticResource TextTertiaryBrush}" />
 
                     <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2" Margin="12,0,0,0">
+                      <!-- Device tools: hidden in simple mode. -->
                       <Button Classes="row-icon"
+                              IsVisible="{Binding $parent[ItemsControl].((vm:CameraLibraryPageViewModel)DataContext).Ui.IsAdvanced}"
                               Command="{Binding $parent[ItemsControl].((vm:CameraLibraryPageViewModel)DataContext).OpenWebInterfaceCommand}"
                               CommandParameter="{Binding}"
                               ToolTip.Tip="{Binding [Library.RowOpenWeb], Source={x:Static svc:Localizer.Instance}}">
@@ -360,6 +393,7 @@
                               Stroke="{StaticResource TextSecondaryBrush}" Width="16" Height="16" />
                       </Button>
                       <Button Classes="row-icon"
+                              IsVisible="{Binding $parent[ItemsControl].((vm:CameraLibraryPageViewModel)DataContext).Ui.IsAdvanced}"
                               Command="{Binding $parent[ItemsControl].((vm:CameraLibraryPageViewModel)DataContext).OpenSshTerminalCommand}"
                               CommandParameter="{Binding}"
                               ToolTip.Tip="{Binding [Library.RowSsh], Source={x:Static svc:Localizer.Instance}}">

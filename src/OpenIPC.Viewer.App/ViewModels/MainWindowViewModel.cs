@@ -18,6 +18,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     IRecipient<ShowDetectionEventsMessage>,
     IRecipient<GoBackToRecordingsMessage>,
     IRecipient<ToggleKioskMessage>,
+    IRecipient<NavigateRequestedMessage>,
     IRecipient<SetPlayerFullscreenMessage>
 {
     private readonly CameraDirectoryService _directory;
@@ -35,12 +36,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     // Settings → Start page: the root the system Back gesture unwinds to.
     private readonly ViewModelBase _startPage;
 
+    // AI / Settings were picked on the More screen (phone), so Back returns
+    // there rather than to the start page.
+    private bool _openedFromMore;
+
     public GridPageViewModel Live { get; }
     public CameraLibraryPageViewModel Library { get; }
     public RecordingsPageViewModel Recordings { get; }
     public EventsPageViewModel Events { get; }
     public AnalyticsPageViewModel Analytics { get; }
     public SettingsPageViewModel Settings { get; }
+    public MorePageViewModel More { get; }
+
+    // Simple mode drops the AI page from the nav (detection is set per camera).
+    public UiModeGate Ui { get; }
     public UpdateBannerViewModel Update { get; }
 
     [ObservableProperty]
@@ -50,6 +59,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     [NotifyPropertyChangedFor(nameof(IsEventsSelected))]
     [NotifyPropertyChangedFor(nameof(IsAnalyticsSelected))]
     [NotifyPropertyChangedFor(nameof(IsSettingsSelected))]
+    [NotifyPropertyChangedFor(nameof(IsMoreSelected))]
     private ViewModelBase _currentPage;
 
     // Orientation-driven fullscreen (mobile only). MainView reports whether
@@ -76,6 +86,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     public bool IsAnalyticsSelected => CurrentPage is AnalyticsPageViewModel;
     public bool IsSettingsSelected => CurrentPage is SettingsPageViewModel;
 
+    // The narrow bottom strip only has room for four labelled tabs; AI and
+    // Settings live on the More screen, whose tab stays lit both on that screen
+    // and on whichever page was opened from it.
+    public bool IsMoreSelected =>
+        CurrentPage is MorePageViewModel || IsAnalyticsSelected || IsSettingsSelected;
+
     public MainWindowViewModel(
         GridPageViewModel live,
         CameraLibraryPageViewModel library,
@@ -83,19 +99,26 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         EventsPageViewModel events,
         AnalyticsPageViewModel analytics,
         SettingsPageViewModel settings,
+        MorePageViewModel more,
+        UiModeGate uiMode,
         CameraDirectoryService directory,
         SingleCameraPageFactory singleCameraFactory,
         RecordingPlayerPageFactory playerFactory,
         UserSettingsService userSettings,
+        CloudCameraSyncService cloudCameras,
+        CloudAlertService cloudAlerts,
         UpdateBannerViewModel update,
         ILogger<MainWindowViewModel> logger)
     {
+        _cloudAlerts = cloudAlerts;
         Live = live;
         Library = library;
         Recordings = recordings;
         Events = events;
         Analytics = analytics;
         Settings = settings;
+        More = more;
+        Ui = uiMode;
         Update = update;
         _directory = directory;
         _singleCameraFactory = singleCameraFactory;
@@ -111,6 +134,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         WeakReferenceMessenger.Default.Register<ShowDetectionEventsMessage>(this);
         WeakReferenceMessenger.Default.Register<GoBackToRecordingsMessage>(this);
         WeakReferenceMessenger.Default.Register<ToggleKioskMessage>(this);
+        WeakReferenceMessenger.Default.Register<NavigateRequestedMessage>(this);
         WeakReferenceMessenger.Default.Register<SetPlayerFullscreenMessage>(this);
 
         // While a mobile overlay dialog is open the bottom nav must not switch
@@ -120,7 +144,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         // execute). This VM is an app-lifetime singleton, so the static
         // subscription lives as long as the process — no unsubscribe needed.
         OverlayDialogPresenter.ActiveChanged += () => NavigateCommand.NotifyCanExecuteChanged();
+
+        // The shell is where the camera list starts being looked at, so this is where the account's
+        // cloud cameras start being kept in it. Idempotent — the shell can come up more than once.
+        cloudCameras.Start();
+
+        // Same place, same reason: the cloud is told on every start where this install's alerts go.
+        cloudAlerts.Start();
     }
+
+    private readonly CloudAlertService _cloudAlerts;
+
+    /// <summary>
+    /// The shell is on screen. A cloud alert tapped on a cold start has been waiting for exactly
+    /// this — before it there was nothing to put its sheet over.
+    /// </summary>
+    public void OnShellShown() => _cloudAlerts.ShellShown();
 
     public void SetViewportOrientation(bool isMobileLandscape)
     {
@@ -179,6 +218,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
             Receive(new ToggleKioskMessage());
     }
 
+    // Rows on the More screen ask for a destination by name. Go through the
+    // command, not the method, so the "don't switch pages under an open overlay
+    // dialog" guard applies here too.
+    public void Receive(NavigateRequestedMessage message) =>
+        NavigateCommand.Execute(message.Target);
+
     // Esc only exits (never enters) — a no-op elsewhere, so it won't swallow
     // Escape from dialogs that aren't in kiosk.
     [RelayCommand]
@@ -198,8 +243,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     /// System Back (Android button / edge swipe, mouse back button) walks up one
     /// level: the topmost sheet, then fullscreen, then the page a camera or
     /// recording was opened from, then the page's own levels (a settings section
-    /// back to its list), then the start page. False at the root, so the platform takes over
-    /// (Android sends the app to the background).
+    /// back to its list), then the More screen a page was picked on, then the
+    /// start page. False at the root, so the platform takes over (Android sends
+    /// the app to the background).
     /// </summary>
     public bool TryGoBack()
     {
@@ -232,6 +278,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
                 return true;
             case IBackNavigable page when page.TryGoBack():
                 return true;
+            case AnalyticsPageViewModel or SettingsPageViewModel when _openedFromMore:
+                _openedFromMore = false;
+                CurrentPage = More;
+                return true;
         }
 
         if (!ReferenceEquals(CurrentPage, _startPage))
@@ -256,6 +306,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         if (_activePlayer is not null)
             _ = DisposeActivePlayerAsync();
 
+        _openedFromMore = CurrentPage is MorePageViewModel;
         CurrentPage = target switch
         {
             "live" => Live,
@@ -264,6 +315,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
             "events" => Events,
             "analytics" => Analytics,
             "settings" => Settings,
+            "more" => More,
             _ => CurrentPage,
         };
     }

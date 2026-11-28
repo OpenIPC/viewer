@@ -91,6 +91,22 @@ public sealed partial class DiscoveryDialogViewModel : ViewModelBase
         ? Localizer.Instance["Discovery.Deep.Start"]
         : $"{Localizer.Instance["Discovery.Deep.Start"]} · {SweepSummary}";
 
+    // Reveal hosts that fingerprinted as non-cameras (printers/scanners answering
+    // Bonjour). Hidden by default so printers stop polluting the results.
+    [ObservableProperty] private bool _showNonCameras;
+
+    // Non-camera hosts found so far — drives the "show non-cameras (N)" toggle.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHiddenDevices))]
+    [NotifyPropertyChangedFor(nameof(ShowNonCamerasLabel))]
+    private int _hiddenCount;
+
+    // The toggle only appears once something was actually hidden.
+    public bool HasHiddenDevices => HiddenCount > 0;
+
+    public string ShowNonCamerasLabel =>
+        string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Discovery.ShowNonCameras"], HiddenCount);
+
     public bool HasNew => NewCameras.Count > 0;
     public bool HasAdded => AddedCameras.Count > 0;
     // Not after a manual Stop: nobody failed to answer, the user cut it short.
@@ -286,6 +302,7 @@ public sealed partial class DiscoveryDialogViewModel : ViewModelBase
             _rowsByHost.Clear();
             _fingerprinted.Clear();
             _cache.Clear();
+            HiddenCount = 0;
             ListChanged();
         }
         _stopped = false;
@@ -336,12 +353,32 @@ public sealed partial class DiscoveryDialogViewModel : ViewModelBase
                 IsAlreadyAdded = _knownHosts.Contains(device.Host),
             };
             _rowsByHost[device.Host] = row;
-            (row.IsAlreadyAdded ? AddedCameras : NewCameras).Add(row);
-            ListChanged();
         }
 
+        ReconcileVisibility(row);
         _cache.Put(row.Device);
         ScheduleFingerprint(row.Device);
+    }
+
+    // Every known host is tracked; only cameras (or everything, with the toggle
+    // on) are listed. Re-run whenever a row learns more about itself — a later
+    // RTSP or Majestic answer can turn a "maybe printer" into a camera.
+    private void ReconcileVisibility(DiscoveredDeviceRowVm row)
+    {
+        var list = row.IsAlreadyAdded ? AddedCameras : NewCameras;
+        var visible = ShowNonCameras || row.Device.IsProbablyCamera;
+        var listed = list.Contains(row);
+        if (visible && !listed) list.Add(row);
+        else if (!visible && listed) list.Remove(row);
+
+        HiddenCount = _rowsByHost.Values.Count(r => !r.Device.IsProbablyCamera);
+        ListChanged();
+    }
+
+    partial void OnShowNonCamerasChanged(bool value)
+    {
+        foreach (var row in _rowsByHost.Values)
+            ReconcileVisibility(row);
     }
 
     private void ListChanged()
@@ -386,6 +423,7 @@ public sealed partial class DiscoveryDialogViewModel : ViewModelBase
                     if (!_rowsByHost.TryGetValue(device.Host, out var row)) return;
                     row.Device = row.Device.MergeWith(new DiscoveredDevice(
                         device.Host, DiscoveryProtocol.Majestic, Array.Empty<int>(), Model: "OpenIPC"));
+                    ReconcileVisibility(row);
                     _cache.Put(row.Device);
                 });
             }

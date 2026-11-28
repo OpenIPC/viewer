@@ -1,0 +1,15 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OpenIPC.Viewer.App.ViewModels.Dialogs"
+        xmlns:svc="using:OpenIPC.Viewer.App.Services"
+        xmlns:dialogs="using:OpenIPC.Viewer.App.Views.Dialogs"
+        x:Class="OpenIPC.Viewer.App.Views.Dialogs.CloudAlertWindow"
+        x:DataType="vm:CloudAlertViewModel"
+        Title="{Binding [CloudAlert.WindowTitle], Source={x:Static svc:Localizer.Instance}}"
+        Width="560" Height="680"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Bg1Brush}">
+
+  <dialogs:CloudAlertContent Name="InnerContent" />
+
+</Window>

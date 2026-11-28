@@ -217,6 +217,14 @@ public sealed partial class GridPage : UserControl
             source.GetSelfAndVisualAncestors().TakeWhile(v => v != sender).OfType<Button>().Any())
             return;
 
+        // In selection mode the tap toggles the tile's checkbox instead of
+        // opening the camera (camera-actions multi-select).
+        if (DataContext is GridPageViewModel { IsSelectionMode: true })
+        {
+            tile.IsSelected = !tile.IsSelected;
+            return;
+        }
+
         WeakReferenceMessenger.Default.Send(new OpenCameraMessage(tile.Camera.Id));
     }
 

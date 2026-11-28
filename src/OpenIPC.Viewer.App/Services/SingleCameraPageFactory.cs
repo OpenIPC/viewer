@@ -25,9 +25,15 @@ public sealed class SingleCameraPageFactory
     private readonly AudioMonitor _audio;
     private readonly OpenIPC.Viewer.Core.Platform.IAudioInput _audioInput;
     private readonly IAudioBackchannelClient _backchannel;
+    private readonly OpenIPC.Viewer.Core.Persistence.ICameraActionRepository _actionRepo;
+    private readonly ICameraActionRunner _actionRunner;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter _router;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints _endpoints;
+    private readonly ImageViewerFactory _viewerFactory;
     private readonly IReachabilityProbe _reachability;
     private readonly OpenIPC.Viewer.Core.Analytics.IAnalyticsEngine _analytics;
     private readonly AnalyticsBootstrap _analyticsBootstrap;
+    private readonly UiModeGate _uiMode;
     private readonly ILoggerFactory _loggerFactory;
 
     public SingleCameraPageFactory(
@@ -44,9 +50,15 @@ public sealed class SingleCameraPageFactory
         AudioMonitor audio,
         OpenIPC.Viewer.Core.Platform.IAudioInput audioInput,
         IAudioBackchannelClient backchannel,
+        OpenIPC.Viewer.Core.Persistence.ICameraActionRepository actionRepo,
+        ICameraActionRunner actionRunner,
+        OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter router,
+        OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints endpoints,
+        ImageViewerFactory viewerFactory,
         IReachabilityProbe reachability,
         OpenIPC.Viewer.Core.Analytics.IAnalyticsEngine analytics,
         AnalyticsBootstrap analyticsBootstrap,
+        UiModeGate uiMode,
         ILoggerFactory loggerFactory)
     {
         _coordinator = coordinator;
@@ -62,17 +74,28 @@ public sealed class SingleCameraPageFactory
         _audio = audio;
         _audioInput = audioInput;
         _backchannel = backchannel;
+        _actionRepo = actionRepo;
+        _actionRunner = actionRunner;
+        _router = router;
+        _endpoints = endpoints;
+        _viewerFactory = viewerFactory;
         _reachability = reachability;
         _analytics = analytics;
         _analyticsBootstrap = analyticsBootstrap;
+        _uiMode = uiMode;
         _loggerFactory = loggerFactory;
     }
 
     public SingleCameraPageViewModel Create(Camera camera) =>
         new(camera, _coordinator, _directory, _onvif, _majestic, _schema, _majesticSsh, _recordings, _userSettings, _dialogs, _snapshots, _audio,
             new PushToTalkController(_audioInput, _backchannel),
+            _actionRepo, _actionRunner,
+            _router,
+            _endpoints,
+            _viewerFactory,
             _reachability,
             _analytics,
             _analyticsBootstrap,
+            _uiMode,
             _loggerFactory.CreateLogger<SingleCameraPageViewModel>());
 }

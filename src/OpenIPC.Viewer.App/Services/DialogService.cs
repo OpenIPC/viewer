@@ -101,7 +101,9 @@ public sealed class DialogService : IDialogService
 
     public async Task<string?> PickFolderAsync(string? title = null)
     {
-        var owner = ResolveOwner();
+        // ResolveTopLevel, not ResolveOwner: on Android there is no Window, so the
+        // desktop-only lookup returned null and the folder picker never opened.
+        var owner = ResolveTopLevel();
         if (owner is null) return null;
 
         var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -110,12 +112,44 @@ public sealed class DialogService : IDialogService
             AllowMultiple = false,
         });
         var first = folders.FirstOrDefault();
-        return first?.TryGetLocalPath();
+        if (first is null) return null;
+
+        var local = first.TryGetLocalPath();
+        return !string.IsNullOrEmpty(local) ? local : TryMapDocumentTreeUri(first.Path);
+    }
+
+    // Android hands back a Storage Access Framework tree URI, e.g.
+    // content://com.android.externalstorage.documents/tree/primary%3AMovies%2FCam,
+    // whose TryGetLocalPath() is null. Everything the app writes with (FFmpeg,
+    // File) needs a real path, so map the primary-storage form back to one.
+    // Non-primary volumes (SD cards, USB) have no stable path and stay null.
+    private static string? TryMapDocumentTreeUri(Uri? uri)
+    {
+        if (uri is null || !uri.Scheme.Equals("content", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var text = Uri.UnescapeDataString(uri.ToString());
+        var marker = text.IndexOf("/tree/", StringComparison.Ordinal);
+        if (marker < 0) return null;
+
+        var docId = text[(marker + "/tree/".Length)..];
+        var split = docId.IndexOf(':');
+        if (split < 0) return null;
+
+        var volume = docId[..split];
+        var relative = docId[(split + 1)..].Replace('\\', '/').Trim('/');
+        if (!volume.Equals("primary", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var path = "/storage/emulated/0";
+        if (relative.Length > 0)
+            path += "/" + relative;
+        return Directory.Exists(path) ? path : null;
     }
 
     public async Task<string?> PickImageFileAsync(string title)
     {
-        var owner = ResolveOwner();
+        var owner = ResolveTopLevel();
         if (owner is null) return null;
 
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -161,8 +195,75 @@ public sealed class DialogService : IDialogService
 
     public async Task<string?> PickSaveFileAsync(string suggestedName, string title, string extension)
     {
-        var owner = ResolveOwner();
+        var file = await PickSaveStorageFileAsync(suggestedName, title, extension);
+        return file?.TryGetLocalPath();
+    }
+
+    public async Task<string?> SaveGeneratedFileAsync(string suggestedName, string title, string extension,
+        Func<string, Task> writeToPath)
+    {
+        var file = await PickSaveStorageFileAsync(suggestedName, title, extension);
+        if (file is null) return null;
+
+        // Desktop: the picker's path is a plain file we own, so write straight to it.
+        var local = file.TryGetLocalPath();
+        if (!OverlayDialogPresenter.IsMobile && !string.IsNullOrEmpty(local))
+        {
+            await writeToPath(local);
+            return file.Name;
+        }
+
+        // Mobile: Android can report a path for the picked document, but the app is
+        // not allowed to write it directly — produce into the cache, then stream.
+        var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + "." + extension);
+        try
+        {
+            await writeToPath(temp);
+            await using var source = File.OpenRead(temp);
+            await using var target = await file.OpenWriteAsync();
+            await source.CopyToAsync(target);
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        return file.Name;
+    }
+
+    private async Task<IStorageFile?> PickSaveStorageFileAsync(string suggestedName, string title, string extension)
+    {
+        var owner = ResolveTopLevel();
         if (owner is null) return null;
+
+        // The picker appends DefaultExtension itself; a suggested name that already
+        // carries it came out as "clip.mp4.mp4".
+        var dotted = "." + extension;
+        if (suggestedName.EndsWith(dotted, StringComparison.OrdinalIgnoreCase))
+            suggestedName = suggestedName[..^dotted.Length];
+
+        return await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = title,
+            SuggestedFileName = suggestedName,
+            DefaultExtension = extension,
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType($"{extension.ToUpperInvariant()} file")
+                {
+                    Patterns = new[] { $"*.{extension}" },
+                },
+            },
+        });
+    }
+
+    // Writes through the picker's own stream. The path-returning overloads are
+    // useless on Android, where SaveFilePicker hands back a SAF content:// item
+    // with no local path — File.WriteAllText had nothing to write to, so
+    // "Export" looked like a dead button.
+    public async Task<bool> SaveTextFileAsync(string suggestedName, string title, string extension, string content)
+    {
+        var owner = ResolveTopLevel();
+        if (owner is null) return false;
 
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -177,7 +278,36 @@ public sealed class DialogService : IDialogService
                 },
             },
         });
-        return file?.TryGetLocalPath();
+        if (file is null) return false;
+
+        await using var stream = await file.OpenWriteAsync();
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(content);
+        return true;
+    }
+
+    public async Task<string?> ReadTextFileAsync(string title)
+    {
+        var owner = ResolveTopLevel();
+        if (owner is null) return null;
+
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+        });
+        if (files.FirstOrDefault() is not { } file) return null;
+
+        await using var stream = await file.OpenReadAsync();
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    }
+
+    public async Task CopyTextAsync(string text)
+    {
+        var clipboard = ResolveTopLevel()?.Clipboard;
+        if (clipboard is not null)
+            await clipboard.SetTextAsync(text);
     }
 
     public async Task CopyFileToClipboardAsync(string path)
@@ -215,6 +345,19 @@ public sealed class DialogService : IDialogService
         await dlg.ShowDialog(owner);
     }
 
+    public async Task ShowAccessConfigEditorAsync(AccessConfigEditorViewModel viewModel)
+    {
+        // Admin RBAC setup is a desktop task; mobile heads have no Window to host
+        // a modal and shouldn't author the master config anyway.
+        if (OverlayDialogPresenter.IsMobile) return;
+
+        var owner = ResolveOwner();
+        if (owner is null) return;
+        var dlg = new AccessConfigEditorWindow { DataContext = viewModel };
+        viewModel.CloseRequested += () => dlg.Close();
+        await dlg.ShowDialog(owner);
+    }
+
     public async Task ShowFirmwareDialogAsync(FirmwareDialogViewModel viewModel)
     {
         if (OverlayDialogPresenter.IsMobile)
@@ -242,6 +385,21 @@ public sealed class DialogService : IDialogService
         var owner = ResolveOwner();
         if (owner is null) return;
         var dlg = new HealthDialog { DataContext = viewModel };
+        await dlg.ShowDialog(owner);
+    }
+
+    public async Task ShowCloudAlertAsync(CloudAlertViewModel viewModel)
+    {
+        if (OverlayDialogPresenter.IsMobile)
+        {
+            var content = new CloudAlertContent { DataContext = viewModel };
+            await OverlayDialogPresenter.ShowAsync(content, content.Completion).ConfigureAwait(true);
+            return;
+        }
+
+        var owner = ResolveOwner();
+        if (owner is null) return;
+        var dlg = new CloudAlertWindow { DataContext = viewModel };
         await dlg.ShowDialog(owner);
     }
 

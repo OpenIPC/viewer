@@ -5,7 +5,7 @@
         xmlns:controls="using:OpenIPC.Viewer.App.Controls"
         x:Class="OpenIPC.Viewer.App.Views.StartupWindow"
         x:DataType="vm:StartupViewModel"
-        Title="OpenIPC Viewer"
+        Title="{Binding AppNameWithVersion, Source={x:Static svc:Branding.Instance}}"
         Icon="/Assets/openipc-logo.png"
         Width="440" Height="240"
         CanResize="False"
@@ -18,13 +18,15 @@
           BorderThickness="1">
     <Grid RowDefinitions="*,Auto,Auto,Auto" Margin="28">
 
+      <!-- Animated aperture (restored — the PR #37 animation was lost in the
+           private-stack merge) beside the branded name/logo. -->
       <StackPanel Grid.Row="0" Orientation="Horizontal"
                   VerticalAlignment="Center" Spacing="18">
 
         <controls:SplashAperture Width="62" Height="62" IsVisible="{Binding IsBusy}" />
 
         <StackPanel VerticalAlignment="Center" Spacing="6">
-          <TextBlock Text="OpenIPC Viewer"
+          <TextBlock Text="{Binding AppNameShort, Source={x:Static svc:Branding.Instance}}"
                      FontSize="22" FontWeight="SemiBold"
                      Foreground="{StaticResource TextPrimaryBrush}" />
           <TextBlock Text="{Binding [Startup.Title], Source={x:Static svc:Localizer.Instance}}"

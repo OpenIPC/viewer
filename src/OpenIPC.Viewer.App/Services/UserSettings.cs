@@ -117,6 +117,11 @@ public sealed record UserSettings(
     double WindowWidth = 1200,
     double WindowHeight = 780,
     bool WindowMaximized = false,
+    // Appearance (Settings → Appearance). "system" follows the OS; "light"/"dark"
+    // force a variant. Applied at startup — a change takes effect on next launch.
+    string Theme = "system",
+    // Custom accent color as hex (e.g. "#22C55E"); "" = the palette default.
+    string AccentColor = "",
     // Grid "stills" mode: show periodic HTTP snapshots instead of a live RTSP
     // session in every grid tile — far cheaper on CPU/bandwidth for big walls.
     // Interval is seconds between grabs. A per-camera override lands later.
@@ -129,12 +134,23 @@ public sealed record UserSettings(
     // brings the already-running window to the foreground instead (see
     // Desktop/SingleInstanceGuard). Off = any number of copies may run.
     bool SingleInstance = false,
+    // Interface mode: false = simple (everyday viewing — technical settings,
+    // device tools and per-stream tuning hidden), true = advanced (everything).
+    // Null = never chosen: resolved on load by UserSettingsService — a fresh
+    // install starts simple, an install upgraded from a build without this key
+    // stays advanced so nobody loses UI they already use. Hides UI only; it is
+    // not an access boundary (that's access.ovac, which can pin simple mode).
+    bool? AdvancedMode = null,
     // Page shown when the app starts: "library" (default) or "live" (#70).
     // With "live", StartupLayoutId picks the layout the grid opens on; 0 = the
     // one that was active when the app was last closed.
     string StartupPage = "library",
     int StartupLayoutId = 0,
-    // Update notifications: check the build's feed (GitHub Releases or a release manifest) on launch and
+    // Bring the cloud account's cameras into the list by themselves (Settings → Cloud). Off by
+    // default and experimental: such a camera arrives without its RTSP login, and on a phone it
+    // does not play until one is entered — the user opts in knowing that.
+    bool CloudCameraSyncEnabled = false,
+    // Update notifications: check the build's feed (GitHub Releases or a latest.json manifest) on launch and
     // once a day after. SkippedUpdateVersion is a release the user dismissed with "Skip" —
     // the banner stays quiet until a newer one comes out; a manual check still shows it.
     bool CheckForUpdates = true,

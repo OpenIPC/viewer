@@ -72,12 +72,30 @@ public sealed partial class CameraLibraryPage : UserControl
         _menuRow = flyout.Target?.DataContext as CameraRowViewModel;
         if (_menuRow is not { } row) return;
 
+        foreach (var control in flyout.Items.OfType<Control>())
+        {
+            if (Equals(control.Tag, "manage"))
+                control.IsVisible = vm.Access.CanManage;
+        }
         foreach (var item in flyout.Items.OfType<MenuItem>())
         {
-            if (Equals(item.Tag, "files"))
-                item.IsVisible = vm.IsFileManagerEnabled;
+            // Simple mode hides the device tools (device dialog, files, timelapse).
+            if (Equals(item.Tag, "device"))
+                item.IsVisible = vm.Ui.IsAdvanced;
+            else if (Equals(item.Tag, "files"))
+                item.IsVisible = vm.IsFileManagerEnabled && vm.Ui.IsAdvanced;
             else if (Equals(item.Tag, "layouts"))
                 FillLayoutsSubmenu(item, vm, row);
+            else if (Equals(item.Tag, "timelapse"))
+            {
+                item.IsVisible = row.IsTimelapseSupported && vm.Ui.IsAdvanced;
+                item.IsChecked = row.IsTimelapseCapturing;
+            }
+            else if (Equals(item.Tag, "makevideo"))
+            {
+                item.IsVisible = row.IsTimelapseSupported && vm.Ui.IsAdvanced;
+                item.IsEnabled = row.TimelapseFrames > 0;
+            }
         }
     }
 
@@ -106,6 +124,12 @@ public sealed partial class CameraLibraryPage : UserControl
 
     private async void OnRowFilesClick(object? sender, RoutedEventArgs e)
         => await RunOnMenuRowAsync((vm, row) => vm.OpenFileManagerCommand.ExecuteAsync(row));
+
+    private async void OnRowTimelapseClick(object? sender, RoutedEventArgs e)
+        => await RunOnMenuRowAsync((vm, row) => vm.ToggleTimelapseCommand.ExecuteAsync(row));
+
+    private async void OnRowMakeVideoClick(object? sender, RoutedEventArgs e)
+        => await RunOnMenuRowAsync((vm, row) => vm.MakeTimelapseVideoCommand.ExecuteAsync(row));
 
     private async void OnRowDeleteClick(object? sender, RoutedEventArgs e)
         => await RunOnMenuRowAsync((vm, row) => vm.DeleteCameraCommand.ExecuteAsync(row));

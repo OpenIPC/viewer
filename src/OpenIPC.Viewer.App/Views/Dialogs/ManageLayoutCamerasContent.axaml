@@ -27,10 +27,23 @@
       </TextBlock>
     </StackPanel>
 
-    <TextBox Grid.Row="1"
-             Text="{Binding SearchText, Mode=TwoWay}"
-             Margin="0,0,0,12"
-             PlaceholderText="{Binding [LayoutCameras.Search], Source={x:Static svc:Localizer.Instance}}" />
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+      <TextBox Grid.Column="0"
+               Text="{Binding SearchText, Mode=TwoWay}"
+               Margin="0,0,8,0"
+               PlaceholderText="{Binding [LayoutCameras.Search], Source={x:Static svc:Localizer.Instance}}" />
+      <ComboBox Grid.Column="1"
+                ItemsSource="{Binding AvailableGroups}"
+                SelectedItem="{Binding SelectedGroupFilter, Mode=TwoWay}"
+                MinWidth="130"
+                PlaceholderText="{Binding [Library.AllGroups], Source={x:Static svc:Localizer.Instance}}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding Name, FallbackValue='', TargetNullValue=''}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </Grid>
 
     <TextBlock Grid.Row="2"
                Text="{Binding [LayoutCameras.Empty], Source={x:Static svc:Localizer.Instance}}"

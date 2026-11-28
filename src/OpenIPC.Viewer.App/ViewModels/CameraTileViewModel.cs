@@ -15,6 +15,7 @@ using OpenIPC.Viewer.App.Services;
 using OpenIPC.Viewer.Core.Analytics;
 using OpenIPC.Viewer.Core.Entities;
 using OpenIPC.Viewer.Core.Events;
+using OpenIPC.Viewer.Core.RemoteAccess;
 using OpenIPC.Viewer.Core.Services;
 using OpenIPC.Viewer.Core.Snapshots;
 using OpenIPC.Viewer.Core.Status;
@@ -31,6 +32,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     private readonly IAnalyticsEngine _analytics;
     private readonly AnalyticsBootstrap _analyticsBootstrap;
     private readonly AudioMonitor _audio;
+    private readonly IRemoteAccessRouter _router;
     private readonly IReachabilityProbe _reachability;
     private readonly CameraStatusRegistry _statusRegistry;
     private readonly ISnapshotFrameSource _frameSource;
@@ -74,6 +76,17 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
 
     public Camera Camera { get; }
 
+    // --- Multi-select for the Live grid action bar ---------------------------
+    // SelectionChanged lets the owning GridPageViewModel recompute its selected
+    // count without subscribing to each tile's PropertyChanged. IsSelectionMode
+    // toggles the per-tile checkbox + flips tap from "open" to "toggle select".
+    public Action? SelectionChanged { get; set; }
+
+    [ObservableProperty] private bool _isSelectionMode;
+    [ObservableProperty] private bool _isSelected;
+
+    partial void OnIsSelectedChanged(bool value) => SelectionChanged?.Invoke();
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsConnecting))]
     private IVideoSession? _session;
@@ -107,6 +120,27 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     [NotifyPropertyChangedFor(nameof(DetectionCounter))]
     [NotifyPropertyChangedFor(nameof(HasDetections))]
     private IReadOnlyList<Detection> _detections = Array.Empty<Detection>();
+
+    // Remote-access path the router chose for the current session (B5). Drives the
+    // top-left badge so the user can see they're on the relay / offline rather
+    // than the LAN. Defaults to LAN (no badge) until the first resolve.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PathBadge))]
+    [NotifyPropertyChangedFor(nameof(ShowPathBadge))]
+    private RemoteAccessPath _accessPath = RemoteAccessPath.Lan;
+
+    public string PathBadge => AccessPath switch
+    {
+        RemoteAccessPath.Relay => "RELAY",
+        RemoteAccessPath.Overlay => "DIRECT",
+        RemoteAccessPath.Offline => "OFFLINE",
+        _ => "LAN",
+    };
+
+    // Only surface the badge when it carries information — i.e. the stream is
+    // going through the cloud (Relay) or P2P overlay (Direct). Plain LAN is the
+    // expected case and Offline already shows via StateLabel, so they stay quiet.
+    public bool ShowPathBadge => AccessPath is RemoteAccessPath.Relay or RemoteAccessPath.Overlay;
 
     public bool AnalyticsEnabled => Camera.AnalyticsOrDefault.Enabled;
 
@@ -236,6 +270,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         IAnalyticsEngine analytics,
         AnalyticsBootstrap analyticsBootstrap,
         AudioMonitor audio,
+        IRemoteAccessRouter router,
         IReachabilityProbe reachability,
         CameraStatusRegistry statusRegistry,
         ISnapshotFrameSource frameSource,
@@ -251,6 +286,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _analytics = analytics;
         _analyticsBootstrap = analyticsBootstrap;
         _audio = audio;
+        _router = router;
         _reachability = reachability;
         _statusRegistry = statusRegistry;
         _frameSource = frameSource;
@@ -310,13 +346,71 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
             return;
         }
 
-        var streamUri = _quality == StreamQuality.Main
+        // Quality-aware LAN URI (substream in the grid, mainstream full-screen).
+        var lanUri = _quality == StreamQuality.Main
             ? Camera.RtspMainUri
             : (Camera.RtspSubUri ?? Camera.RtspMainUri);
         if (_quality == StreamQuality.Sub && Camera.RtspSubUri is null)
             _logger.LogWarning("Camera {Name} has no substream URL, using mainstream in grid", Camera.Name);
 
-        var creds = await _directory.GetCredentialsAsync(Camera.Id, ct).ConfigureAwait(true);
+        // Ask the router which path to take. On LAN we keep the quality-aware URI
+        // above (the router has no SD/HD notion); both cloud paths override the URI,
+        // and each does it differently. Offline keeps the LAN URI as a best-effort
+        // attempt and just flags the badge. Resolve failures fall back to LAN so a
+        // cloud hiccup never blocks a reachable local camera.
+        Uri streamUri = lanUri;
+        CameraCredentials? creds = await _directory.GetCredentialsAsync(Camera.Id, ct).ConfigureAwait(true);
+        try
+        {
+            var resolved = await _router.ResolveAsync(Camera, ct).ConfigureAwait(true);
+            AccessPath = resolved.Path;
+            if (resolved.Path == RemoteAccessPath.LoginRequired)
+            {
+                // Nothing to dial: say what is missing instead of letting a player fail on it.
+                ErrorMessage = Localizer.Instance["Streq.CloudCameraNeedsLogin"];
+                State = SessionState.Failed;
+                return;
+            }
+            if (resolved.Path == RemoteAccessPath.KeyChanged)
+            {
+                // Not a connection problem, and it must not read like one: whatever is behind the
+                // new key is not known to be this camera, so nothing is played from it.
+                ErrorMessage = Localizer.Instance["Streq.NodeKeyDeclined"];
+                State = SessionState.Failed;
+                return;
+            }
+            if (resolved.Path == RemoteAccessPath.Relay)
+            {
+                // Relay URL carries its own auth token; don't attach camera creds.
+                streamUri = resolved.StreamUri;
+                creds = null;
+            }
+            else if (resolved.Path == RemoteAccessPath.Overlay)
+            {
+                // The camera's own RTSP through the cloud tunnel: only the address changes, so
+                // creds stay — the camera is what authenticates, and the cloud never sees its
+                // password. Without this the tunnel is opened and then left with nobody dialling
+                // it, while ffmpeg blocks on a LAN address unreachable from here: no error, no
+                // log, just "connecting" forever.
+                //
+                // Address only, and deliberately: the router builds its URI from RtspMainUri, so
+                // taking it whole would silently pull the mainstream into every SD grid tile —
+                // which is the traffic the substream exists to avoid, and the cloud path is the
+                // one place where that traffic is most expensive. The relay path cannot do this;
+                // its URL names a go2rtc stream, not a resource on the camera.
+                streamUri = new UriBuilder(lanUri)
+                {
+                    Host = resolved.StreamUri.Host,
+                    Port = resolved.StreamUri.Port,
+                }.Uri;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Remote-access routing failed for {Name}; using LAN URI", Camera.Name);
+            AccessPath = RemoteAccessPath.Lan;
+        }
+
         // Respect the user-selected RtspTransport from Settings — previously
         // hard-coded TCP, so toggling to UDP in Settings was a no-op for grid
         // tiles. Bridged invalidation re-runs activation on change.

@@ -2,10 +2,11 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!--
-    Console palette — source: openipc-viewer-design-system-ru.md §3.1.
-    Brand blues sampled from openipc-logo.png (indigo/periwinkle, not the
-    earlier material-blue placeholder). Primary = the square background;
-    Light/Dark/Deep derived around it on the same hue.
+    Dark palette — Console variant (design-system §3.1). Flat top-level keys so
+    {StaticResource ...} resolves (resources inside ThemeDictionaries are NOT
+    visible to StaticResource). The Light counterpart is Colors.Light.axaml with
+    the SAME keys; App.Initialize merges whichever the user picked, before the
+    styles load — so the theme applies on the next launch.
   -->
 
   <!-- Surfaces -->
@@ -23,7 +24,7 @@
   <Color x:Key="TextSecondary">#8b95a3</Color>
   <Color x:Key="TextTertiary">#5e6878</Color>
 
-  <!-- Brand (sampled from openipc-logo.png — indigo, not material blue) -->
+  <!-- Brand -->
   <Color x:Key="BrandBluePrimary">#5B6CD9</Color>
   <Color x:Key="BrandBlueLight">#7E8DE8</Color>
   <Color x:Key="BrandBlueDark">#3D4DB8</Color>

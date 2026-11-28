@@ -38,8 +38,7 @@
   <ScrollViewer Name="PageScroll"
                 VerticalScrollBarVisibility="Disabled"
                 HorizontalScrollBarVisibility="Disabled">
-  <Grid Name="RootGrid" RowDefinitions="Auto,*,Auto,Auto">
-
+  <Grid Name="RootGrid" RowDefinitions="Auto,*,Auto,Auto,Auto">
 
     <!-- Header. Hidden in landscape fullscreen — only the video row stays. -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12"
@@ -58,10 +57,20 @@
                    FontSize="{StaticResource FontSizeLg}"
                    FontWeight="SemiBold"
                    Foreground="{StaticResource TextPrimaryBrush}" />
-        <TextBlock Text="{Binding HostLabel}"
-                   FontFamily="{StaticResource FontMono}"
-                   FontSize="{StaticResource FontSizeSm}"
-                   Foreground="{StaticResource TextSecondaryBrush}" />
+        <!-- Address while we dial the camera itself, "via cloud" once the picture comes
+             through the hub — the one thing worth knowing while watching it, because
+             that is where the lag is coming from. -->
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Path Classes="lucide" Data="{StaticResource IconCloud}"
+                IsVisible="{Binding IsCloudRoute}"
+                Stroke="{StaticResource TextSecondaryBrush}"
+                Width="13" Height="13" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding HostLabel}"
+                     FontFamily="{StaticResource FontMono}"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
       </StackPanel>
     </Grid>
 
@@ -314,8 +323,57 @@
       </Border>
     </Grid>
 
-    <!-- Majestic Config panel (Phase 5) — only for OpenIPC-Majestic cameras -->
+    <!-- Camera actions (user-defined SSH commands): global + this camera's own.
+         Shown for any camera that has at least one action configured. -->
     <Border Grid.Row="2"
+            Margin="0,12,0,0"
+            Padding="14,10"
+            Background="{StaticResource Bg2Brush}"
+            BorderBrush="{StaticResource BorderWeakBrush}"
+            BorderThickness="1"
+            CornerRadius="8">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="HasActions" />
+          <Binding Path="!IsFullscreen" />
+        </MultiBinding>
+      </Border.IsVisible>
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding [Actions.SectionTitle], Source={x:Static svc:Localizer.Instance}}"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+          <TextBlock Grid.Column="2"
+                     Text="{Binding ActionStatus}"
+                     FontSize="11"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     VerticalAlignment="Center"
+                     IsVisible="{Binding ActionStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Actions}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Content="{Binding Name}"
+                      Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).RunActionCommand}"
+                      CommandParameter="{Binding}"
+                      Padding="14,8" CornerRadius="6"
+                      Background="{StaticResource AccentBrush}" Foreground="White"
+                      FontWeight="Medium" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Border>
+
+    <!-- Majestic Config panel (Phase 5) — only for OpenIPC-Majestic cameras -->
+    <Border Grid.Row="3"
             Margin="0,12,0,0"
             Padding="14,10"
             Background="{StaticResource Bg2Brush}"
@@ -330,6 +388,13 @@
       </Border.IsVisible>
       <StackPanel Spacing="8">
 
+        <TextBlock Text="{Binding [CameraPage.NightMode.Title], Source={x:Static svc:Localizer.Instance}}"
+                   IsVisible="{Binding Ui.IsSimple}"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+
+        <!-- Stream tuning (advanced only): title, knobs, RTMP push. -->
+        <StackPanel Spacing="8" IsVisible="{Binding Ui.IsAdvanced}">
         <!-- Title row -->
         <Grid ColumnDefinitions="Auto,*,Auto">
           <TextBlock Grid.Column="0" Text="Majestic"
@@ -390,6 +455,7 @@
                    FontFamily="{StaticResource FontMono}"
                    FontSize="11" />
         </Grid>
+        </StackPanel>
 
         <!-- Action row: night mode + apply + view raw + edit raw. WrapPanel so
              the button cluster wraps on a narrow viewport. -->
@@ -411,22 +477,31 @@
 
           <Button Content="{Binding [CameraPage.Majestic.ViewRaw], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding ToggleRawJsonCommand}"
+                  IsVisible="{Binding Ui.IsAdvanced}"
                   Padding="10,4" FontSize="11"
                   Background="Transparent" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
                   CornerRadius="4" Foreground="{StaticResource TextPrimaryBrush}" />
           <Button Content="{Binding [CameraPage.Majestic.AllSettings], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding ToggleAllSettingsCommand}"
+                  IsVisible="{Binding Ui.IsAdvanced}"
                   Padding="10,4" FontSize="11"
                   Background="Transparent" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
                   CornerRadius="4" Foreground="{StaticResource TextPrimaryBrush}" />
           <Button Content="{Binding [CameraPage.Majestic.Isp], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding ToggleIspCommand}"
-                  IsVisible="{Binding HasIsp}"
                   Padding="10,4" FontSize="11"
                   Background="Transparent" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
-                  CornerRadius="4" Foreground="{StaticResource TextPrimaryBrush}" />
+                  CornerRadius="4" Foreground="{StaticResource TextPrimaryBrush}">
+            <Button.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="HasIsp" />
+                <Binding Path="Ui.IsAdvanced" />
+              </MultiBinding>
+            </Button.IsVisible>
+          </Button>
           <Button Content="{Binding [CameraPage.Majestic.Metrics], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding ToggleMetricsCommand}"
+                  IsVisible="{Binding Ui.IsAdvanced}"
                   Padding="10,4" FontSize="11"
                   Background="Transparent" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
                   CornerRadius="4" Foreground="{StaticResource TextPrimaryBrush}" />
@@ -439,6 +514,7 @@
                   CornerRadius="4" Foreground="{StaticResource WarningBrush}" />
           <Button Content="{Binding [Common.Apply], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding ApplyConfigCommand}"
+                  IsVisible="{Binding Ui.IsAdvanced}"
                   IsEnabled="{Binding !ApplyInProgress}"
                   Padding="14,4" FontSize="11"
                   Background="{StaticResource AccentBrush}" Foreground="White" CornerRadius="4" />
@@ -675,7 +751,7 @@
     <!-- Bottom bar. Hidden in landscape fullscreen. A WrapPanel so the transport
          controls flow onto extra lines on a phone instead of overflowing the
          6-column row off the right edge. -->
-    <WrapPanel Grid.Row="3" Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
+    <WrapPanel Grid.Row="4" Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
                Margin="0,12,0,0"
                IsVisible="{Binding !IsFullscreen}">
 

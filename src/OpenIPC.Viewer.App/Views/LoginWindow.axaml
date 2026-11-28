@@ -1,0 +1,91 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:OpenIPC.Viewer.App.ViewModels"
+        xmlns:svc="using:OpenIPC.Viewer.App.Services"
+        x:Class="OpenIPC.Viewer.App.Views.LoginWindow"
+        x:DataType="vm:LoginViewModel"
+        Title="OpenIPC Viewer"
+        Icon="/Assets/openipc-logo.png"
+        Width="420" Height="360"
+        CanResize="False"
+        WindowDecorations="None"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Bg1Brush}">
+
+  <Border Background="{StaticResource Bg1Brush}"
+          BorderBrush="{StaticResource BorderMediumBrush}"
+          BorderThickness="1">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="28">
+
+      <!-- Header -->
+      <StackPanel Grid.Row="0" Spacing="6" Margin="0,0,0,18">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Image Source="{Binding Logo, Source={x:Static svc:Branding.Instance}}"
+                 IsVisible="{Binding HasLogo, Source={x:Static svc:Branding.Instance}}"
+                 Width="28" Height="28" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding AppName, Source={x:Static svc:Branding.Instance}}"
+                     FontSize="22" FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding [Login.Subtitle], Source={x:Static svc:Localizer.Instance}}"
+                   FontSize="12" Opacity="0.6"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+      </StackPanel>
+
+      <!-- Form -->
+      <StackPanel Grid.Row="1" Spacing="12" VerticalAlignment="Top">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding [Login.User], Source={x:Static svc:Localizer.Instance}}"
+                     FontSize="12" Opacity="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+          <ComboBox ItemsSource="{Binding Users}"
+                    SelectedItem="{Binding SelectedUser}"
+                    HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LoginUserItem">
+                <TextBlock Text="{Binding DisplayName}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding [Login.Password], Source={x:Static svc:Localizer.Instance}}"
+                     FontSize="12" Opacity="0.7"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+          <TextBox Text="{Binding Password}"
+                   PasswordChar="●"
+                   PlaceholderText="{Binding [Login.Password], Source={x:Static svc:Localizer.Instance}}">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding LoginCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+        </StackPanel>
+
+        <TextBlock Text="{Binding ErrorText}"
+                   IsVisible="{Binding ErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   FontSize="12" TextWrapping="Wrap"
+                   Foreground="{StaticResource DangerBrush}" />
+      </StackPanel>
+
+      <!-- Actions -->
+      <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10"
+                  HorizontalAlignment="Right">
+        <Button Command="{Binding QuitCommand}"
+                Padding="14,6" CornerRadius="6"
+                Background="Transparent"
+                BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                Foreground="{StaticResource TextPrimaryBrush}"
+                Content="{Binding [Login.Quit], Source={x:Static svc:Localizer.Instance}}" />
+        <Button Command="{Binding LoginCommand}"
+                IsDefault="True"
+                Padding="18,6" CornerRadius="6"
+                Background="{StaticResource AccentBrush}"
+                Foreground="White"
+                Content="{Binding [Login.SignIn], Source={x:Static svc:Localizer.Instance}}" />
+      </StackPanel>
+
+    </Grid>
+  </Border>
+</Window>

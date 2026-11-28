@@ -14,7 +14,10 @@
   <StackPanel Spacing="16" Margin="32" VerticalAlignment="Center">
 
     <StackPanel Orientation="Horizontal" Spacing="12">
-      <Image Source="/Assets/openipc-logo.png" Width="40" Height="40" />
+      <Image Source="{Binding Mark, Source={x:Static svc:Branding.Instance}}"
+             IsVisible="{Binding HasMark, Source={x:Static svc:Branding.Instance}}"
+             Width="40" Height="40"
+             RenderOptions.BitmapInterpolationMode="HighQuality" />
       <StackPanel VerticalAlignment="Center">
         <TextBlock Text="{Binding [Welcome.Title], Source={x:Static svc:Localizer.Instance}}"
                    FontSize="{StaticResource FontSizeLg}"
