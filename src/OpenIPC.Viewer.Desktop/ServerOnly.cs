@@ -20,6 +20,7 @@ namespace OpenIPC.Viewer.Desktop;
 //   --port <n>           listen port (default WebServerOptions.DefaultPort)
 //   --lan                bind 0.0.0.0 (reachable from the LAN); default is
 //                        localhost-only
+//   --default-page <p>   initial landing page after sign-in (cameras | grid)
 //
 // The admin password is read from the OPENIPC_WEB_ADMIN_PASSWORD environment
 // variable; when unset, a random one is generated and logged on startup.
@@ -27,13 +28,17 @@ internal static class ServerOnly
 {
     public const string Flag = "--server-only";
     private const string AdminPasswordEnv = "OPENIPC_WEB_ADMIN_PASSWORD";
+    private const string DefaultPageEnv = "OPENIPC_WEB_DEFAULT_PAGE";
 
     public static bool IsRequested(string[] args) =>
         args.Any(a => string.Equals(a, Flag, StringComparison.OrdinalIgnoreCase));
 
     public static int Run(string[] args)
     {
-        var options = ParseOptions(args);
+        var options = ParseOptions(args) with
+        {
+            SettingsFilePath = Path.Combine(AppPaths.AppDataDir.FullName, "web-settings.json"),
+        };
         var authOptions = new WebAuthOptions
         {
             AdminPassword = Environment.GetEnvironmentVariable(AdminPasswordEnv),
@@ -68,6 +73,10 @@ internal static class ServerOnly
     {
         var port = WebServerOptions.DefaultPort;
         var lan = false;
+        var defaultPage = WebSettingsStore.TryNormalizePage(
+            Environment.GetEnvironmentVariable(DefaultPageEnv), out var fromEnv)
+            ? fromEnv
+            : WebSettingsStore.CamerasPage;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -83,8 +92,15 @@ internal static class ServerOnly
                 port = parsed;
                 i++;
             }
+            else if (string.Equals(args[i], "--default-page", StringComparison.OrdinalIgnoreCase)
+                     && i + 1 < args.Length
+                     && WebSettingsStore.TryNormalizePage(args[i + 1], out var parsedPage))
+            {
+                defaultPage = parsedPage;
+                i++;
+            }
         }
 
-        return new WebServerOptions { Port = port, BindLan = lan };
+        return new WebServerOptions { Port = port, BindLan = lan, DefaultPage = defaultPage };
     }
 }

@@ -17,7 +17,7 @@ public static class SystemApi
     {
         // Read-only status for the SPA System page: version + live counts.
         // Counts fall back to 0 without a backend.
-        app.MapGet("/api/v1/system", async (HttpContext ctx, CancellationToken ct) =>
+        app.MapGet("/api/v1/system", async (HttpContext ctx, WebSettingsStore settings, CancellationToken ct) =>
         {
             var cameras = ctx.RequestServices.GetService<ICameraRepository>();
             var groups = ctx.RequestServices.GetService<IGroupRepository>();
@@ -30,7 +30,25 @@ public static class SystemApi
                 groups = groups is null ? 0 : (await groups.GetAllAsync(ct)).Count,
                 sessions = sessions.ActiveCount,
                 streams = hub?.ActiveStreamCount ?? 0,
+                defaultPage = settings.DefaultPage,
             });
+        });
+
+        // Server-wide web console settings (e.g. default landing page for all
+        // web users). Gated on Manage; read back by everyone via /auth/me.
+        app.MapPut("/api/v1/system/settings", (
+            HttpContext ctx,
+            SystemSettingsRequest? request,
+            WebSettingsStore settings) =>
+        {
+            if (ctx.Deny(WebPermission.Manage) is { } denied)
+                return denied;
+            if (request is null || !WebSettingsStore.TryNormalizePage(request.DefaultPage, out var normalized))
+                return ApiHelpers.ValidationError("invalid_default_page");
+
+            var saved = settings.SetDefaultPage(normalized);
+            ApiHelpers.Audit(ctx, "system.settings", saved);
+            return Results.Json(new { defaultPage = saved });
         });
 
         // Download a browser-safe config backup (passphrase null → no camera
@@ -96,3 +114,5 @@ public static class SystemApi
         });
     }
 }
+
+public sealed record SystemSettingsRequest(string? DefaultPage);

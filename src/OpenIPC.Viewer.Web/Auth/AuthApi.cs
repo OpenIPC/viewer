@@ -70,6 +70,7 @@ public static class AuthApi
             LoginRequest request,
             IWebAuthProvider provider,
             SessionStore store,
+            WebSettingsStore settings,
             CancellationToken ct) =>
         {
             if (request is null || string.IsNullOrEmpty(request.User))
@@ -92,6 +93,7 @@ public static class AuthApi
                 roles = identity.Roles,
                 permissions = PermissionNames(identity),
                 cameras = identity.Cameras,
+                defaultPage = settings.DefaultPage,
                 expiresAt,
             });
         }).RequireRateLimiting(LoginRateLimitPolicy);
@@ -106,7 +108,7 @@ public static class AuthApi
             return Results.NoContent();
         });
 
-        group.MapGet("/me", (HttpContext ctx) =>
+        group.MapGet("/me", (HttpContext ctx, WebSettingsStore settings) =>
         {
             var identity = ctx.GetIdentity();
             return identity is null
@@ -119,6 +121,7 @@ public static class AuthApi
                     // enforces every one of these independently.
                     permissions = PermissionNames(identity),
                     cameras = identity.Cameras,
+                    defaultPage = settings.DefaultPage,
                 });
         });
     }

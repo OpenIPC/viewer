@@ -26,4 +26,12 @@ public sealed record WebServerOptions
     // loopback, which is always trusted). Set this when the proxy runs on a
     // different host than the server. Empty = only a same-host proxy is trusted.
     public IReadOnlyList<string> TrustedProxies { get; init; } = Array.Empty<string>();
+
+    // Initial landing page after sign-in ("/cameras" or "/grid") when no value
+    // has been persisted in SettingsFilePath yet.
+    public string DefaultPage { get; init; } = WebSettingsStore.CamerasPage;
+
+    // Optional JSON file where server-wide web console settings are persisted
+    // (next to web-users.json). Null keeps changes in memory only.
+    public string? SettingsFilePath { get; init; }
 }

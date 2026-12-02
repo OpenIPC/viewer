@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { api, ApiError } from './api'
+import { api, ApiError, type DefaultPage } from './api'
 
 // Session state driven entirely by the HttpOnly cookie: we never see the token.
 // On mount we probe /api/v1/auth/me — a 401 means "show login". login()/logout()
@@ -11,6 +11,8 @@ type User = { user: string; roles: string[]; permissions: string[]; cameras: str
 type Auth = {
   user: User | null
   loading: boolean
+  defaultPage: DefaultPage
+  setDefaultPage: (page: DefaultPage) => void
   can: (permission: Permission) => boolean
   login: (user: string, password: string) => Promise<void>
   logout: () => Promise<void>
@@ -22,6 +24,7 @@ const Ctx = createContext<Auth | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
+  const [defaultPage, setDefaultPage] = useState<DefaultPage>('/cameras')
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -29,7 +32,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api
       .me()
       .then((me) => {
-        if (!cancelled) setUser(toUser(me))
+        if (!cancelled) {
+          setUser(toUser(me))
+          setDefaultPage(toDefaultPage(me.defaultPage))
+        }
       })
       .catch((e) => {
         if (!cancelled && !(e instanceof ApiError && e.status === 401)) console.error(e)
@@ -44,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (u: string, p: string) => {
     const res = await api.login(u, p)
+    setDefaultPage(toDefaultPage(res.defaultPage))
     setUser(toUser(res))
   }, [])
 
@@ -60,7 +67,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user],
   )
 
-  return <Ctx.Provider value={{ user, loading, can, login, logout }}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={{ user, loading, defaultPage, setDefaultPage, can, login, logout }}>
+      {children}
+    </Ctx.Provider>
+  )
+}
+
+function toDefaultPage(page?: string): DefaultPage {
+  return page === '/grid' ? '/grid' : '/cameras'
 }
 
 // Tolerates a server that predates permissions (or a provider that omits them):
