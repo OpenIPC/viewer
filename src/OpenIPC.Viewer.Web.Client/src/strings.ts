@@ -26,6 +26,10 @@ export const EN: Dict = {
   'System.Groups': 'Groups',
   'System.Sessions': 'Active sessions',
   'System.Streams': 'Live streams',
+  'System.DefaultPage': 'Default page after sign-in',
+  'System.DefaultPageNote':
+    'Applies to all web console users when signing in or opening the root address.',
+  'System.SaveError': 'Could not save the setting.',
   'System.Backup': 'Backup & restore',
   'System.Export': 'Export config',
   'System.ImportBtn': 'Import',
@@ -300,6 +304,10 @@ export const RU: Dict = {
   'System.Groups': 'Группы',
   'System.Sessions': 'Активные сессии',
   'System.Streams': 'Живые потоки',
+  'System.DefaultPage': 'Стартовая страница после входа',
+  'System.DefaultPageNote':
+    'Открывается для всех пользователей веб-консоли после входа или при переходе в корень сайта.',
+  'System.SaveError': 'Не удалось сохранить настройку.',
   'System.Backup': 'Бэкап и восстановление',
   'System.Export': 'Экспорт конфига',
   'System.ImportBtn': 'Импорт',

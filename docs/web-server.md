@@ -69,10 +69,12 @@ there is no TLS at this layer; for anything beyond your trusted LAN, put it
 | `--server-only`   | Run headless as a web server (no desktop GUI)       | —       |
 | `--port <n>`      | TCP port to listen on                               | `8787`  |
 | `--lan`           | Bind `0.0.0.0` (reachable from the LAN)             | off (localhost only) |
+| `--default-page <cameras\|grid>` | Initial landing page after sign-in (`Settings → System` overrides and persists to `web-settings.json`) | `cameras` |
 
 | Env var                       | Meaning                                          |
 |-------------------------------|--------------------------------------------------|
 | `OPENIPC_WEB_ADMIN_PASSWORD`  | Built-in admin password. Unset → random, logged on start. |
+| `OPENIPC_WEB_DEFAULT_PAGE`    | Initial landing page after sign-in (`cameras` or `grid`). Overridden by `--default-page` or `web-settings.json`. |
 | `OPENIPC_WEB_SEGMENT_SECONDS` | Length of one recording segment. Default 600 (10 min).   |
 
 ---

@@ -27,12 +27,15 @@ export type CameraDto = {
   sortOrder: number
 }
 
+export type DefaultPage = '/cameras' | '/grid'
+
 // Who the caller is and what they may do — the UI gates on `permissions`.
 export type MeDto = {
   user: string
   roles: string[]
   permissions: string[]
   cameras: string[] | null
+  defaultPage?: DefaultPage
 }
 
 export type WebUserDto = {
@@ -350,10 +353,16 @@ export const api = {
     req<{ supported: boolean | null; busy: boolean }>('GET', `/api/v1/cameras/${id}/talk`),
 
   system: () =>
-    req<{ version: string; cameras: number; groups: number; sessions: number; streams: number }>(
-      'GET',
-      '/api/v1/system',
-    ),
+    req<{
+      version: string
+      cameras: number
+      groups: number
+      sessions: number
+      streams: number
+      defaultPage: DefaultPage
+    }>('GET', '/api/v1/system'),
+  updateSystemSettings: (body: { defaultPage: DefaultPage }) =>
+    req<{ defaultPage: DefaultPage }>('PUT', '/api/v1/system/settings', body),
 
   // Backup/restore. Export is a plain download link (the browser handles the
   // file); import is a same-origin multipart POST answering with the counts.

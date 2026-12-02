@@ -1,21 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api'
+import { api, type DefaultPage } from '../api'
 import { useAuth } from '../auth'
 import { useI18n } from '../i18n'
 import { Icon } from '../components/Icon'
 import { ConfirmModal } from '../components/Modals'
 
-type Status = { version: string; cameras: number; groups: number; sessions: number; streams: number }
+type Status = {
+  version: string
+  cameras: number
+  groups: number
+  sessions: number
+  streams: number
+  defaultPage: DefaultPage
+}
 
 // System status + backup/restore + session revocation, all over /api/v1 JSON.
 // Import is a same-origin multipart POST; revoke-all clears the cookie
 // server-side and we then drop local auth state.
 export function System() {
   const { t, setLang } = useI18n()
-  const { user, can, logout } = useAuth()
+  const { user, can, logout, defaultPage, setDefaultPage } = useAuth()
   const navigate = useNavigate()
   const [status, setStatus] = useState<Status | null>(null)
+  const [savingPage, setSavingPage] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [confirmRevoke, setConfirmRevoke] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -24,6 +32,21 @@ export function System() {
   useEffect(() => {
     void loadStatus()
   }, [])
+
+  const onDefaultPageChange = async (next: DefaultPage) => {
+    setNotice(null)
+    setSavingPage(true)
+    try {
+      const saved = await api.updateSystemSettings({ defaultPage: next })
+      setDefaultPage(saved.defaultPage)
+      setStatus((prev) => (prev ? { ...prev, defaultPage: saved.defaultPage } : prev))
+      setNotice({ ok: true, text: t('Majestic.Applied') })
+    } catch {
+      setNotice({ ok: false, text: t('System.SaveError') })
+    } finally {
+      setSavingPage(false)
+    }
+  }
 
   const onImport = async (file: File) => {
     setNotice(null)
@@ -41,7 +64,7 @@ export function System() {
     setConfirmRevoke(false)
     await api.revokeAllSessions()
     await logout() // our own cookie is gone server-side; clear local state + go to login
-    navigate('/login', { replace: true })
+    navigate('/login', { replace: true, state: null })
   }
 
   return (
@@ -94,7 +117,7 @@ export function System() {
         <button
           onClick={async () => {
             await logout()
-            navigate('/login', { replace: true })
+            navigate('/login', { replace: true, state: null })
           }}
         >
           {t('Nav.SignOut')}
@@ -102,6 +125,21 @@ export function System() {
       </div>
 
       {can('Manage') && (<>
+      <h2 style={{ fontSize: 16, fontWeight: 600 }}>{t('System.DefaultPage')}</h2>
+      <div className="row" style={{ margin: '12px 0 8px' }}>
+        <select
+          value={status?.defaultPage ?? defaultPage}
+          disabled={savingPage || !status}
+          onChange={(e) => void onDefaultPageChange(e.target.value as DefaultPage)}
+        >
+          <option value="/cameras">{t('Nav.Cameras')}</option>
+          <option value="/grid">{t('Nav.Grid')}</option>
+        </select>
+      </div>
+      <p className="muted" style={{ fontSize: 12, marginBottom: 28 }}>
+        {t('System.DefaultPageNote')}
+      </p>
+
       <h2 style={{ fontSize: 16, fontWeight: 600 }}>{t('System.Backup')}</h2>
       <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap', margin: '12px 0' }}>
         <a

@@ -43,7 +43,7 @@ public static class WebServer
         CancellationToken ct = default)
     {
         var builder = WebApplication.CreateBuilder();
-        ConfigureAuthServices(builder, authOptions ?? new WebAuthOptions());
+        ConfigureAuthServices(builder, options, authOptions ?? new WebAuthOptions());
         configureBackend?.Invoke(builder.Services);
 
         var app = builder.Build();
@@ -80,9 +80,14 @@ public static class WebServer
         await migrator.MigrateAsync(ct);
     }
 
-    private static void ConfigureAuthServices(WebApplicationBuilder builder, WebAuthOptions authOptions)
+    private static void ConfigureAuthServices(
+        WebApplicationBuilder builder,
+        WebServerOptions options,
+        WebAuthOptions authOptions)
     {
+        builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(authOptions);
+        builder.Services.AddSingleton<WebSettingsStore>();
         builder.Services.AddSingleton<SessionStore>();
         builder.Services.AddSingleton<WebUserStore>();
         builder.Services.AddSingleton<IWebAuthProvider, PasswordAuthProvider>();

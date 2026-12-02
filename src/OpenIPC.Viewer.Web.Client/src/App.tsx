@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import { LivePool } from './live/LivePool'
 import { Shell } from './components/Shell'
@@ -20,7 +20,7 @@ import { System } from './pages/System'
 // therefore survives every navigation. The .NET host serves index.html for any
 // of these paths (fallback).
 export function App() {
-  const { loading, user } = useAuth()
+  const { loading, defaultPage } = useAuth()
 
   if (loading) return <div className="spin" style={{ padding: 40 }} />
 
@@ -28,9 +28,9 @@ export function App() {
     <>
     <LivePool />
     <Routes>
-      <Route path="/login" element={user ? <Navigate to="/cameras" replace /> : <Login />} />
-      <Route element={user ? <Shell /> : <Navigate to="/login" replace />}>
-        <Route index element={<Navigate to="/cameras" replace />} />
+      <Route path="/login" element={<LoginRoute />} />
+      <Route element={<ProtectedShell />}>
+        <Route index element={<Navigate to={defaultPage} replace />} />
         <Route path="/cameras" element={<Cameras />} />
         <Route path="/camera/:id" element={<Camera />} />
         <Route path="/grid" element={<Grid />} />
@@ -62,9 +62,42 @@ export function App() {
         <Route path="/groups" element={<Navigate to="/settings/groups" replace />} />
         <Route path="/users" element={<Navigate to="/settings/users" replace />} />
         <Route path="/system" element={<Navigate to="/settings/system" replace />} />
-        <Route path="*" element={<Navigate to="/cameras" replace />} />
+        <Route path="*" element={<Navigate to={defaultPage} replace />} />
       </Route>
     </Routes>
     </>
+  )
+}
+
+function LoginRoute() {
+  const { user, defaultPage } = useAuth()
+  const location = useLocation()
+  if (!user) return <Login />
+
+  const from = (location.state as { from?: unknown } | null)?.from
+  const target =
+    typeof from === 'string' &&
+    from.startsWith('/') &&
+    !from.startsWith('//') &&
+    from !== '/' &&
+    !from.startsWith('/login')
+      ? from
+      : defaultPage
+
+  return <Navigate to={target} replace />
+}
+
+function ProtectedShell() {
+  const { user } = useAuth()
+  const location = useLocation()
+  if (user) return <Shell />
+
+  const preserve = location.pathname !== '/' && location.pathname !== '/login'
+  return (
+    <Navigate
+      to="/login"
+      state={preserve ? { from: location.pathname + location.search } : null}
+      replace
+    />
   )
 }

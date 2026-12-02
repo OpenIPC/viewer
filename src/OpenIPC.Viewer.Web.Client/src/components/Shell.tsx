@@ -14,7 +14,7 @@ export function Shell() {
 
   const onLogout = async () => {
     await logout()
-    navigate('/login', { replace: true })
+    navigate('/login', { replace: true, state: null })
   }
 
   return (
