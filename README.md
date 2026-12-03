@@ -68,7 +68,7 @@ Built with .NET 9 / 10 and Avalonia 12.
   color themes and scrollback), remote SCP file manager, reboot / clock / log
   snapshots over SSH, and user-defined SSH **camera actions** runnable from the
   live grid.
-- **Cloud remote access (Streq)** — pair with a one-time code or `streq://pair`
+- **OpenIPC Cloud remote access** — pair with a one-time code or `streq://pair`
   QR link (*Settings → Cloud*) to reach cameras outside the LAN: live video,
   ONVIF/PTZ, Majestic config and SSH automatically route over LAN → cloud
   relay/tunnel, with TOFU node-key pinning, opt-in account camera sync, and
@@ -252,8 +252,8 @@ TestFlight signing arrives in the release-polish phase.
 
 ```
 src/
-  OpenIPC.Viewer.Core/            netstandard2.1 — domain, access, Streq contracts (no IO, no UI, no package deps)
-  OpenIPC.Viewer.Infrastructure/  net9.0         — SQLite, secrets, .ovac access, Streq cloud, update feeds
+  OpenIPC.Viewer.Core/            netstandard2.1 — domain, access, cloud contracts (no IO, no UI, no package deps)
+  OpenIPC.Viewer.Infrastructure/  net9.0         — SQLite, secrets, .ovac access, cloud client, update feeds
   OpenIPC.Viewer.Video/           net9.0         — FFmpeg pipeline, recording, clip export, timelapse
   OpenIPC.Viewer.Analytics/       net9.0         — ONNX object detection (Microsoft.ML.OnnxRuntime)
   OpenIPC.Viewer.Devices/         net9.0         — ONVIF, Majestic HTTP, SSH, discovery sources

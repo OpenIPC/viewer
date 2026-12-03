@@ -269,7 +269,8 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Settings.Recording"] = "Recording",
         ["Settings.Discovery"] = "Discovery",
         ["Settings.Ssh"] = "SSH",
-        ["Settings.Streq"] = "Cloud (Streq)",
+        ["Settings.Streq"] = "Cloud",
+        ["Settings.Streq.ProviderName"] = "OpenIPC Cloud",
         ["Settings.Advanced"] = "Advanced",
         ["Settings.About"] = "About",
 
@@ -1275,7 +1276,8 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Settings.Recording"] = "Запись",
         ["Settings.Discovery"] = "Поиск",
         ["Settings.Ssh"] = "SSH",
-        ["Settings.Streq"] = "Облако (Streq)",
+        ["Settings.Streq"] = "Облако",
+        ["Settings.Streq.ProviderName"] = "OpenIPC Cloud",
         ["Settings.Advanced"] = "Дополнительно",
 
         ["Settings.Streq.Description"] = "Смотрите камеры откуда угодно, а не только из домашней сети.",

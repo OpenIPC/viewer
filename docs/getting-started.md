@@ -54,7 +54,7 @@ doesn't reappear even if you later delete every camera.
 - **Settings → Video → Default RTSP transport** — `tcp` is the safer default
   on lossy networks. Switch to `udp` only if you've ruled out packet loss.
 - **Settings → Cloud** — pair with a one-time code or `streq://pair` QR link
-  (against the hosted Streq coordinator or your own self-hosted URL) to reach
+  (against OpenIPC Cloud or your own self-hosted coordinator URL) to reach
   bound cameras outside your LAN and receive UnifiedPush alerts on Android.
 - **Settings → Advanced → Access control** — create an encrypted `access.ovac`
   roster with per-user camera subsets and permissions for shared workstations.
