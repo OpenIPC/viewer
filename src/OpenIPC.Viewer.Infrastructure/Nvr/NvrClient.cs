@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -30,6 +32,7 @@ public sealed class NvrClient : INvrClient
     private static readonly TimeSpan TokenRefreshMargin = TimeSpan.FromMinutes(2);
 
     private readonly HttpClient _http;
+    private readonly HttpClient _sseHttp;
     private readonly ISecretsStore _secrets;
     private readonly ILogger<NvrClient> _logger;
     private readonly Func<DateTimeOffset> _now;
@@ -39,9 +42,11 @@ public sealed class NvrClient : INvrClient
         HttpClient http,
         ISecretsStore secrets,
         ILogger<NvrClient> logger,
-        Func<DateTimeOffset>? now = null)
+        Func<DateTimeOffset>? now = null,
+        HttpClient? sseHttp = null)
     {
         _http = http;
+        _sseHttp = sseHttp ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         _secrets = secrets;
         _logger = logger;
         _now = now ?? (() => DateTimeOffset.UtcNow);
@@ -252,6 +257,115 @@ public sealed class NvrClient : INvrClient
         var body = await SendAuthedStringAsync(HttpMethod.Get, path, jsonBody: null, ct).ConfigureAwait(false);
         var dto = JsonSerializer.Deserialize<RecordingDto>(body, JsonOptions);
         return MapRecording(dto) ?? throw new NvrException(500, "Invalid recording payload from OpenIPC NVR.");
+    }
+
+    public async IAsyncEnumerable<NvrSseEvent> StreamEventsAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        var (baseUrl, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
+        var resp = await OpenSseAsync(baseUrl, token, ct).ConfigureAwait(false);
+        if (resp.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            resp.Dispose();
+            (baseUrl, token) = await GetConfigAndTokenAsync(forceRefresh: true, ct).ConfigureAwait(false);
+            resp = await OpenSseAsync(baseUrl, token, ct).ConfigureAwait(false);
+        }
+
+        using (resp)
+        {
+            if (!resp.IsSuccessStatusCode)
+                throw BuildException(resp.StatusCode, await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+
+            string? eventType = null;
+            var dataBuilder = new StringBuilder();
+
+            while (!ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line is null)
+                    yield break;
+
+                if (line.Length == 0)
+                {
+                    if (dataBuilder.Length > 0 || !string.IsNullOrEmpty(eventType))
+                    {
+                        var evt = ParseSseEvent(eventType ?? "message", dataBuilder.ToString());
+                        eventType = null;
+                        dataBuilder.Clear();
+                        if (evt is not null)
+                            yield return evt;
+                    }
+                    continue;
+                }
+
+                if (line[0] == ':')
+                    continue;
+
+                if (line.StartsWith("event:", StringComparison.Ordinal))
+                {
+                    eventType = line["event:".Length..].Trim();
+                }
+                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    if (dataBuilder.Length > 0)
+                        dataBuilder.Append('\n');
+                    dataBuilder.Append(line["data:".Length..].TrimStart());
+                }
+            }
+        }
+    }
+
+    private Task<HttpResponseMessage> OpenSseAsync(string baseUrl, string token, CancellationToken ct)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/api/v1/events/stream?token={Uri.EscapeDataString(token)}");
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return _sseHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+    }
+
+    private NvrSseEvent? ParseSseEvent(string eventType, string dataJson)
+    {
+        if (string.IsNullOrWhiteSpace(dataJson))
+        {
+            return new NvrSseEvent(eventType, null, null, null, null, null, null, null, null, null, null, null, null);
+        }
+
+        try
+        {
+            var dto = JsonSerializer.Deserialize<SsePayloadDto>(dataJson, JsonOptions);
+            if (dto is null)
+                return null;
+
+            NvrBoundingBox? bbox = dto.Bbox is { W: > 0, H: > 0 }
+                ? new NvrBoundingBox(dto.Bbox.X, dto.Bbox.Y, dto.Bbox.W, dto.Bbox.H)
+                : null;
+
+            DateTimeOffset? occurredAt = null;
+            if (!string.IsNullOrWhiteSpace(dto.Time) && DateTimeOffset.TryParse(dto.Time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+                occurredAt = parsed;
+
+            return new NvrSseEvent(
+                EventType: eventType,
+                EventId: dto.EventId,
+                CameraId: dto.CameraId,
+                CameraName: dto.CameraName,
+                ObjectClass: dto.ObjectClass,
+                Confidence: dto.Confidence,
+                Bbox: bbox,
+                FrameWidth: dto.FrameW,
+                FrameHeight: dto.FrameH,
+                SnapshotUrl: dto.SnapshotUrl,
+                Online: dto.Online,
+                Caption: dto.Caption,
+                OccurredAt: occurredAt);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogDebug(ex, "Skipping malformed OpenIPC NVR SSE payload for event '{EventType}'.", eventType);
+            return null;
+        }
     }
 
     private async Task<string> SendAuthedStringAsync(HttpMethod method, string relativePath, string? jsonBody, CancellationToken ct)
@@ -471,5 +585,29 @@ public sealed class NvrClient : INvrClient
     private sealed class ErrorDto
     {
         [JsonPropertyName("error")] public string? Error { get; set; }
+    }
+
+    private sealed class SseBboxDto
+    {
+        [JsonPropertyName("x")] public double X { get; set; }
+        [JsonPropertyName("y")] public double Y { get; set; }
+        [JsonPropertyName("w")] public double W { get; set; }
+        [JsonPropertyName("h")] public double H { get; set; }
+    }
+
+    private sealed class SsePayloadDto
+    {
+        [JsonPropertyName("event_id")] public string? EventId { get; set; }
+        [JsonPropertyName("camera_id")] public string? CameraId { get; set; }
+        [JsonPropertyName("camera_name")] public string? CameraName { get; set; }
+        [JsonPropertyName("object_class")] public string? ObjectClass { get; set; }
+        [JsonPropertyName("confidence")] public double? Confidence { get; set; }
+        [JsonPropertyName("bbox")] public SseBboxDto? Bbox { get; set; }
+        [JsonPropertyName("frame_w")] public int? FrameW { get; set; }
+        [JsonPropertyName("frame_h")] public int? FrameH { get; set; }
+        [JsonPropertyName("snapshot_url")] public string? SnapshotUrl { get; set; }
+        [JsonPropertyName("online")] public bool? Online { get; set; }
+        [JsonPropertyName("caption")] public string? Caption { get; set; }
+        [JsonPropertyName("time")] public string? Time { get; set; }
     }
 }

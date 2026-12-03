@@ -38,6 +38,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     private readonly IReachabilityProbe _reachability;
     private readonly OpenIPC.Viewer.Core.Status.CameraStatusRegistry _statusRegistry;
     private readonly OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource _frameSource;
+    private readonly OpenIPC.Viewer.Core.Nvr.INvrEventHub? _nvrEvents;
     private readonly OpenIPC.Viewer.Core.Persistence.ILayoutRepository _layouts;
     private readonly OpenIPC.Viewer.Core.Persistence.ICameraActionRepository _actionRepo;
     private readonly ICameraActionRunner _actionRunner;
@@ -151,9 +152,11 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         ICameraActionRunner actionRunner,
         IDialogService dialogs,
         UiModeGate uiMode,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
     {
         Ui = uiMode;
+        _nvrEvents = nvrEvents;
         _directory = directory;
         _coordinator = coordinator;
         _userSettings = userSettings;
@@ -680,7 +683,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
                 try { await existing.DisposeAsync().ConfigureAwait(true); }
                 catch (Exception ex) { _logger.LogWarning(ex, "Error releasing stale tile for {Camera}", camera.Name); }
 
-                var rebuilt = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _router, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>());
+                var rebuilt = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _router, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>(), _nvrEvents);
                 rebuilt.SetInitialQuality(quality);
                 AttachSelection(rebuilt);
                 Tiles.Insert(idx, rebuilt);
@@ -689,7 +692,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
                 continue;
             }
 
-            var tile = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _router, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>());
+            var tile = new CameraTileViewModel(camera, _coordinator, _directory, _userSettings, _snapshots, _analytics, _analyticsBootstrap, _audio, _router, _reachability, _statusRegistry, _frameSource, StillsMode, StillsIntervalSeconds, _loggerFactory.CreateLogger<CameraTileViewModel>(), _nvrEvents);
             tile.SetInitialQuality(quality);
             AttachSelection(tile);
             Tiles.Add(tile);

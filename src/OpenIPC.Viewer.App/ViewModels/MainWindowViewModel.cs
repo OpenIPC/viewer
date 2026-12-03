@@ -109,7 +109,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         CloudAlertService cloudAlerts,
         UpdateBannerViewModel update,
         ILogger<MainWindowViewModel> logger,
-        NvrCameraSyncService? nvrCameras = null)
+        NvrCameraSyncService? nvrCameras = null,
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
     {
         _cloudAlerts = cloudAlerts;
         Live = live;
@@ -150,6 +151,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         // cloud cameras start being kept in it. Idempotent — the shell can come up more than once.
         cloudCameras.Start();
         nvrCameras?.Start();
+        nvrEvents?.Start();
 
         // Same place, same reason: the cloud is told on every start where this install's alerts go.
         cloudAlerts.Start();

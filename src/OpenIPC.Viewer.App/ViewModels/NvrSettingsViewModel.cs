@@ -21,6 +21,7 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
     private readonly INvrClient _nvr;
     private readonly ISecretsStore _secrets;
     private readonly NvrCameraSyncService _sync;
+    private readonly INvrEventHub? _events;
     private readonly ILogger<NvrSettingsViewModel> _logger;
 
     [ObservableProperty] private string _serverUrl = string.Empty;
@@ -55,11 +56,13 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
         INvrClient nvr,
         ISecretsStore secrets,
         NvrCameraSyncService sync,
-        ILogger<NvrSettingsViewModel> logger)
+        ILogger<NvrSettingsViewModel> logger,
+        INvrEventHub? events = null)
     {
         _nvr = nvr;
         _secrets = secrets;
         _sync = sync;
+        _events = events;
         _logger = logger;
     }
 
@@ -128,6 +131,7 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
             }
 
             var syncResult = await _sync.SyncNowAsync(CancellationToken.None).ConfigureAwait(false);
+            _events?.Restart();
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -215,6 +219,7 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
             await _secrets.RemoveAsync(NvrSecretKeys.Password, CancellationToken.None).ConfigureAwait(false);
             await _secrets.RemoveAsync(NvrSecretKeys.Token, CancellationToken.None).ConfigureAwait(false);
             await _secrets.RemoveAsync(NvrSecretKeys.TokenExpiresAt, CancellationToken.None).ConfigureAwait(false);
+            _events?.Restart();
 
             Dispatcher.UIThread.Post(() =>
             {

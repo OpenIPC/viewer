@@ -239,6 +239,8 @@ public static class SharedComposition
         services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrCameraSync,
             OpenIPC.Viewer.Infrastructure.Nvr.NvrCameraSync>();
         services.AddSingleton<NvrCameraSyncService>();
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrEventHub,
+            OpenIPC.Viewer.Infrastructure.Nvr.NvrEventHub>();
 
         // Cloud alerts on a phone that is not running the app: the platform's push pipe (Android:
         // a UnifiedPush distributor, registered by the head; elsewhere none) and keeping the cloud's
@@ -310,6 +312,8 @@ public static class SharedComposition
         services.AddSingleton<IMotionEventSource>(sp => sp.GetRequiredService<ManualMotionEventSource>());
         // AI detections feed the same ingestion path as motion (Phase 15.7).
         services.AddSingleton<IMotionEventSource, AnalyticsMotionEventSource>();
+        // OpenIPC NVR SSE detections/audio feed the same ingestion path (Phase 25).
+        services.AddSingleton<IMotionEventSource, OpenIPC.Viewer.Core.Nvr.NvrMotionEventSource>();
         services.AddSingleton<EventIngestionService>();
 
         // Notifications (Phase 19.3). Native sink per head (TryAdd Null fallback);
