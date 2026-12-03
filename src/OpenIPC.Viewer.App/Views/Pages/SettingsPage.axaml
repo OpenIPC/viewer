@@ -924,6 +924,10 @@
                      TextWrapping="Wrap"
                      Text="{Binding [Settings.Streq.Description], Source={x:Static svc:Localizer.Instance}}" />
 
+          <TextBlock Text="{Binding [Settings.Streq.ProviderName], Source={x:Static svc:Localizer.Instance}}"
+                     FontSize="{StaticResource FontSizeMd}" FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimaryBrush}" />
+
           <Border Classes="cloud-card" Padding="12,10" IsVisible="{Binding HasStreqNotice}">
             <TextBlock Text="{Binding StreqNotice}" TextWrapping="Wrap"
                        FontSize="{StaticResource FontSizeSm}"

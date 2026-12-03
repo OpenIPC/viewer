@@ -6,7 +6,7 @@ things stand; it is a summary, not a commitment to dates.
 
 > **Current status:** public beta, shipping regularly — latest release
 > **`v0.4.0`** (November 2026) for Windows / Linux / macOS / Android. Every
-> feature phase through 21 is done (including Streq cloud remote access and
+> feature phase through 21 is done (including OpenIPC Cloud remote access and
 > `.ovac` multi-user access control); what remains from the plan is
 > **distribution** (native installers, in-app self-replacing update, code
 > signing, F-Droid) plus on-device validation across the non-Windows heads.
@@ -37,7 +37,7 @@ things stand; it is a summary, not a commitment to dates.
   archive pro, tabbed layouts, the self-hosted web console, aggregated
   discovery, PTZ stepping, digital zoom, UI redesign, Android TV D-pad +
   on-screen keyboard, and LAN camera transfer (`v0.3.9`–`v0.3.23`).
-- **`v0.4.x` (current)** — unified public release bringing Phase 18 Streq cloud
+- **`v0.4.x` (current)** — unified public release bringing Phase 18 OpenIPC Cloud
   remote access (`streq://pair` pairing, LAN/relay/tunnel routing, TOFU node-key
   pinning, Android UnifiedPush alerts), Light/Dark/System themes + accent
   colors, Simple/Advanced UI mode, encrypted `.ovac` multi-user access control,
@@ -78,7 +78,7 @@ server track that grew out of them.
 | 15 | Local AI analytics | ONNX object detection per camera, auto-record, control center, CPU fallback | ✅ Done |
 | 16 | Archive pro | Fragmented MP4, activity calendar, timeline zoom, clip export | ✅ Done |
 | 17 | Two-way audio | Listen (AAC / G.711) in grid + single view, push-to-talk over the ONVIF backchannel | ✅ Done |
-| 18 | Streq remote access | Cloud remote access: `streq://pair` pairing, LAN/relay/tunnel routing, TOFU node-key guard, camera sync, Android UnifiedPush alerts | ✅ Done |
+| 18 | Cloud remote access | OpenIPC Cloud remote access: `streq://pair` pairing, LAN/relay/tunnel routing, TOFU node-key guard, camera sync, Android UnifiedPush alerts | ✅ Done |
 | 19 | Community & app-level | Tabbed layouts, config export/import, notifications, themes, Simple/Advanced mode, `.ovac` access control, issue reporter | ✅ Done |
 | 20 | Web server (LAN self-host) | Kestrel host behind `--server-only`, accounts + permissions, camera subsets | ✅ Done |
 | 21 | Web UI as a React SPA | Live grid, PTZ, discovery, archive, snapshots, audio, Majestic panel in the browser | ✅ Done |
@@ -123,7 +123,7 @@ in the 0.3.x line:
   control, timelapse video export from archived stills, and Android 7.0+
   (`API 24`) support with v1+v2 APK signing.
 
-> **Phase 18 (Streq)** connects the viewer to the **Streq** cloud coordinator
-> (hosted or self-hosted) for seamless LAN ↔ relay/tunnel access across live
+> **Phase 18 (Cloud remote access)** connects the viewer to the **OpenIPC Cloud**
+> coordinator (hosted or self-hosted) for seamless LAN ↔ relay/tunnel access across live
 > streams, ONVIF/PTZ, Majestic HTTP and SSH, plus background UnifiedPush
 > detection alerts on Android.
