@@ -27,6 +27,7 @@ public sealed partial class RecordingsPageViewModel : ViewModelBase, IBackNaviga
     private readonly IRecordingRepository _repo;
     private readonly CameraDirectoryService _cameras;
     private readonly IDialogService _dialogs;
+    private readonly OpenIPC.Viewer.Core.Nvr.INvrClient? _nvr;
     private readonly ILogger<RecordingsPageViewModel> _logger;
 
     // Newest first; the filters below slice this into PageItems.
@@ -225,11 +226,13 @@ public sealed partial class RecordingsPageViewModel : ViewModelBase, IBackNaviga
         IDialogService dialogs,
         SnapshotBrowserPageViewModel snapshots,
         ArchiveCalendarViewModel calendar,
-        ILogger<RecordingsPageViewModel> logger)
+        ILogger<RecordingsPageViewModel> logger,
+        OpenIPC.Viewer.Core.Nvr.INvrClient? nvr = null)
     {
         _repo = repo;
         _cameras = cameras;
         _dialogs = dialogs;
+        _nvr = nvr;
         Snapshots = snapshots;
         Calendar = calendar;
         _logger = logger;
@@ -318,8 +321,38 @@ public sealed partial class RecordingsPageViewModel : ViewModelBase, IBackNaviga
             var nameById = new Dictionary<CameraId, string>();
             foreach (var c in cams) nameById[c.Id] = c.Name;
 
+            var combined = new List<Recording>(recordings);
+            if (_nvr is not null)
+            {
+                foreach (var cam in cams)
+                {
+                    if (!OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(cam.OnvifProfileToken, out var nvrCamId))
+                        continue;
+                    try
+                    {
+                        var page = await _nvr.GetRecordingsAsync(nvrCamId, page: 1, pageSize: 100, ct).ConfigureAwait(true);
+                        foreach (var r in page.Recordings)
+                        {
+                            combined.Add(new Recording(
+                                Id: RecordingId.New(),
+                                CameraId: cam.Id,
+                                FilePath: OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.FormatRecording(r.Id),
+                                StartedAt: r.StartTime.UtcDateTime,
+                                EndedAt: r.EndTime > r.StartTime ? r.EndTime.UtcDateTime : r.StartTime.UtcDateTime.AddSeconds(r.DurationSeconds),
+                                SizeBytes: r.FileSizeBytes,
+                                Codec: "NVR",
+                                HasMotion: false));
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogDebug(ex, "Could not load OpenIPC NVR recordings for camera {Name} ({NvrId})", cam.Name, nvrCamId);
+                    }
+                }
+            }
+
             _allRows.Clear();
-            foreach (var r in recordings.OrderByDescending(r => r.StartedAt))
+            foreach (var r in combined.OrderByDescending(r => r.StartedAt))
             {
                 var name = nameById.TryGetValue(r.CameraId, out var n) ? n : Localizer.Instance["Common.Unknown"];
                 _allRows.Add(new RecordingRowViewModel(r, name));
@@ -354,6 +387,20 @@ public sealed partial class RecordingsPageViewModel : ViewModelBase, IBackNaviga
     private async Task ShowInFolderAsync(RecordingRowViewModel? row)
     {
         if (row is null) return;
+        if (OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(row.FilePath, out var nvrRecId))
+        {
+            if (_nvr is null) return;
+            try
+            {
+                var remote = await _nvr.GetRecordingAsync(nvrRecId, CancellationToken.None).ConfigureAwait(true);
+                await _dialogs.OpenUrlAsync(remote.Url).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not open OpenIPC NVR recording {Id}", nvrRecId);
+            }
+            return;
+        }
         var dir = Path.GetDirectoryName(row.FilePath);
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
         if (!await _dialogs.OpenUrlAsync(new Uri(dir + Path.DirectorySeparatorChar).AbsoluteUri).ConfigureAwait(true))
@@ -363,7 +410,7 @@ public sealed partial class RecordingsPageViewModel : ViewModelBase, IBackNaviga
     [RelayCommand]
     private async Task CopyFileAsync(RecordingRowViewModel? row)
     {
-        if (row is null) return;
+        if (row is null || OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(row.FilePath, out _)) return;
         try { await _dialogs.CopyFileToClipboardAsync(row.FilePath).ConfigureAwait(true); }
         catch (Exception ex) { _logger.LogWarning(ex, "Copy to clipboard failed for {Path}", row.FilePath); }
     }
@@ -372,19 +419,30 @@ public sealed partial class RecordingsPageViewModel : ViewModelBase, IBackNaviga
     private async Task DeleteAsync(RecordingRowViewModel? row)
     {
         if (row is null) return;
+        var isRemote = OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(row.FilePath, out var nvrRecId);
+        var displayName = isRemote ? $"{row.CameraName} ({row.StartedAtLocal:g})" : Path.GetFileName(row.FilePath);
         var confirmed = await _dialogs.ConfirmAsync(
             title: Localizer.Instance["Recordings.Dialog.DeleteTitle"],
-            message: string.Format(Localizer.Instance["Recordings.Dialog.DeleteMessageFormat"], Path.GetFileName(row.FilePath)),
+            message: string.Format(Localizer.Instance["Recordings.Dialog.DeleteMessageFormat"], displayName),
             confirmLabel: Localizer.Instance["Common.Delete"],
             cancelLabel: Localizer.Instance["Common.Cancel"]).ConfigureAwait(true);
         if (!confirmed) return;
 
         try
         {
-            try { if (File.Exists(row.FilePath)) File.Delete(row.FilePath); }
-            catch (IOException ex) { _logger.LogWarning(ex, "File still locked (recording in progress?)"); }
+            if (isRemote)
+            {
+                if (_nvr is null) return;
+                await _nvr.DeleteRecordingAsync(nvrRecId, CancellationToken.None).ConfigureAwait(true);
+            }
+            else
+            {
+                try { if (File.Exists(row.FilePath)) File.Delete(row.FilePath); }
+                catch (IOException ex) { _logger.LogWarning(ex, "File still locked (recording in progress?)"); }
 
-            await _repo.RemoveAsync(row.Recording.Id, CancellationToken.None).ConfigureAwait(true);
+                await _repo.RemoveAsync(row.Recording.Id, CancellationToken.None).ConfigureAwait(true);
+            }
+
             _allRows.Remove(row);
             ApplyFilter(resetPage: false);
         }

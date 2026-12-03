@@ -10,6 +10,7 @@ namespace OpenIPC.Viewer.Core.Nvr;
 public static class NvrCameraTokens
 {
     public const string Prefix = "nvr:";
+    public const string RecordingPrefix = "nvr-rec://";
 
     public static string Format(string nvrCameraId) => Prefix + nvrCameraId;
 
@@ -24,6 +25,22 @@ public static class NvrCameraTokens
         }
 
         nvrCameraId = string.Empty;
+        return false;
+    }
+
+    public static string FormatRecording(string nvrRecordingId) => RecordingPrefix + nvrRecordingId;
+
+    public static bool TryParseRecording(string? filePath, out string nvrRecordingId)
+    {
+        if (!string.IsNullOrEmpty(filePath)
+            && filePath!.StartsWith(RecordingPrefix, StringComparison.Ordinal)
+            && filePath.Length > RecordingPrefix.Length)
+        {
+            nvrRecordingId = filePath.Substring(RecordingPrefix.Length);
+            return true;
+        }
+
+        nvrRecordingId = string.Empty;
         return false;
     }
 }

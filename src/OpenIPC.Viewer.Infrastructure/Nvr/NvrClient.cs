@@ -259,6 +259,12 @@ public sealed class NvrClient : INvrClient
         return MapRecording(dto) ?? throw new NvrException(500, "Invalid recording payload from OpenIPC NVR.");
     }
 
+    public async Task DeleteRecordingAsync(string recordingId, CancellationToken ct)
+    {
+        var path = $"/api/v1/recordings/{Uri.EscapeDataString(recordingId)}";
+        _ = await SendAuthedStringAsync(HttpMethod.Delete, path, jsonBody: null, ct).ConfigureAwait(false);
+    }
+
     public async IAsyncEnumerable<NvrSseEvent> StreamEventsAsync([EnumeratorCancellation] CancellationToken ct)
     {
         var (baseUrl, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);

@@ -48,8 +48,10 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
     private readonly UserSettingsService _userSettings;
     private readonly IDialogService _dialogs;
     private readonly OpenIPC.Viewer.Core.Platform.IShareService _share;
+    private readonly OpenIPC.Viewer.Core.Nvr.INvrClient? _nvr;
     private readonly ILogger<RecordingPlayerPageViewModel> _logger;
 
+    private string _playbackPath;
     private IPlaybackSession? _playback;
     private IDisposable? _stateSub;
     private IDisposable? _positionSub;
@@ -75,9 +77,11 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         UserSettingsService userSettings,
         IDialogService dialogs,
         OpenIPC.Viewer.Core.Platform.IShareService share,
-        ILogger<RecordingPlayerPageViewModel> logger)
+        ILogger<RecordingPlayerPageViewModel> logger,
+        OpenIPC.Viewer.Core.Nvr.INvrClient? nvr = null)
     {
         _recording = recording;
+        _playbackPath = recording.FilePath;
         CameraName = cameraName;
         _engine = engine;
         _probe = probe;
@@ -89,6 +93,7 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         _userSettings = userSettings;
         _dialogs = dialogs;
         _share = share;
+        _nvr = nvr;
         _logger = logger;
 
         // Timeline starts as the single recording's span; refined once the exact
@@ -106,11 +111,15 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
     // Initial seek applied once playback starts (e.g. opened from an event).
     public TimeSpan? StartAt { get; set; }
 
-    public string CameraName { get; }
-    public string FileName => Path.GetFileName(_recording.FilePath);
+    private bool IsRemoteNvr => OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(_recording.FilePath, out _);
 
-    // Opening the OS file manager only makes sense on desktop heads.
-    public bool CanShowInFolder => !OverlayDialogPresenter.IsMobile;
+    public string CameraName { get; }
+    public string FileName => IsRemoteNvr
+        ? $"NVR · {_recording.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
+        : Path.GetFileName(_recording.FilePath);
+
+    // Opening the OS file manager only makes sense on desktop heads for local files.
+    public bool CanShowInFolder => !OverlayDialogPresenter.IsMobile && !IsRemoteNvr;
 
     // "20 June 2026 · 23:12:57 – 23:13:01 · 0:04 · 574 KB".
     public string Subtitle
@@ -278,25 +287,33 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         _activating = true;
         try
         {
+            if (OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(_recording.FilePath, out var nvrRecId))
+            {
+                if (_nvr is null)
+                    throw new InvalidOperationException("OpenIPC NVR client is not available.");
+                var remote = await _nvr.GetRecordingAsync(nvrRecId, ct).ConfigureAwait(true);
+                _playbackPath = remote.Url;
+            }
+
             // Pre-probe the exact duration so the seek bar has a correct range
             // before the first frame arrives (16.2 — don't guess the length).
             try
             {
-                var info = await _probe.ProbeAsync(_recording.FilePath, ct).ConfigureAwait(true);
+                var info = await _probe.ProbeAsync(_playbackPath, ct).ConfigureAwait(true);
                 if (info.Duration > TimeSpan.Zero)
                     Duration = info.Duration;
                 HasAudio = info.HasAudio;
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Pre-probe failed for {Path}", _recording.FilePath);
+                _logger.LogDebug(ex, "Pre-probe failed for {Path}", _playbackPath);
             }
 
             await LoadMarkersAsync(ct).ConfigureAwait(true);
             await LoadNeighboursAsync(ct).ConfigureAwait(true);
             if (_disposed) return;
 
-            var session = _engine.OpenFile(PlaybackOptions.Default(_recording.FilePath));
+            var session = _engine.OpenFile(PlaybackOptions.Default(_playbackPath));
             session.Rate = Rate;
             _stateSub = session.StateChanged.Subscribe(s => Dispatcher.UIThread.Post(() =>
             {
@@ -587,9 +604,17 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         await DisposeAsync().ConfigureAwait(true);
         try
         {
-            try { if (File.Exists(_recording.FilePath)) File.Delete(_recording.FilePath); }
-            catch (IOException ex) { _logger.LogWarning(ex, "File still locked (recording in progress?)"); }
-            await _recordings.RemoveAsync(_recording.Id, CancellationToken.None).ConfigureAwait(true);
+            if (OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(_recording.FilePath, out var nvrRecId))
+            {
+                if (_nvr is not null)
+                    await _nvr.DeleteRecordingAsync(nvrRecId, CancellationToken.None).ConfigureAwait(true);
+            }
+            else
+            {
+                try { if (File.Exists(_recording.FilePath)) File.Delete(_recording.FilePath); }
+                catch (IOException ex) { _logger.LogWarning(ex, "File still locked (recording in progress?)"); }
+                await _recordings.RemoveAsync(_recording.Id, CancellationToken.None).ConfigureAwait(true);
+            }
         }
         catch (Exception ex)
         {
@@ -668,7 +693,9 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         if (startOff < TimeSpan.Zero) startOff = TimeSpan.Zero;
         var endOff = endAbs - TimelineStart;
 
-        var suggested = Path.GetFileNameWithoutExtension(_recording.FilePath) + "_clip.mp4";
+        var suggested = OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParseRecording(_recording.FilePath, out var clipNvrId)
+            ? $"nvr_{clipNvrId}_clip.mp4"
+            : Path.GetFileNameWithoutExtension(_recording.FilePath) + "_clip.mp4";
         var progress = new Progress<double>(p => ExportFraction = p);
         try
         {
@@ -680,7 +707,7 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
                 {
                     IsExporting = true;
                     ExportFraction = 0;
-                    var request = new ClipExportRequest(_recording.FilePath, path, startOff, endOff, PreciseExport);
+                    var request = new ClipExportRequest(_playbackPath, path, startOff, endOff, PreciseExport);
                     await _exporter.ExportAsync(request, progress, CancellationToken.None).ConfigureAwait(true);
                     if (!File.Exists(path) || new FileInfo(path).Length == 0)
                         throw new InvalidOperationException("The exported clip is empty");

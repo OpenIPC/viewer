@@ -53,6 +53,9 @@ public interface INvrClient
     /// <summary>Fetches a single recording with a fresh pre-signed URL (<c>GET /api/v1/recordings/{id}</c>).</summary>
     Task<NvrRecording> GetRecordingAsync(string recordingId, CancellationToken ct);
 
+    /// <summary>Deletes a recording and its file on the NVR server (<c>DELETE /api/v1/recordings/{id}</c>).</summary>
+    Task DeleteRecordingAsync(string recordingId, CancellationToken ct);
+
     /// <summary>
     /// Streams live events from <c>GET /api/v1/events/stream?token=&lt;jwt&gt;</c> (Server-Sent Events).
     /// </summary>
