@@ -220,6 +220,16 @@ public static class SharedComposition
                     Localizer.Instance["Streq.CloudCameraNameFormat"], tag)));
         services.AddSingleton<CloudCameraSyncService>();
 
+        // OpenIPC NVR (Phase 25): typed REST client over /api/v1 and background camera sync.
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrClient(
+                new System.Net.Http.HttpClient { Timeout = System.TimeSpan.FromSeconds(15) },
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Nvr.NvrClient>>()));
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrCameraSync,
+            OpenIPC.Viewer.Infrastructure.Nvr.NvrCameraSync>();
+        services.AddSingleton<NvrCameraSyncService>();
+
         // Cloud alerts on a phone that is not running the app: the platform's push pipe (Android:
         // a UnifiedPush distributor, registered by the head; elsewhere none) and keeping the cloud's
         // notification service told where this install's pushes go.
@@ -401,6 +411,7 @@ public static class SharedComposition
         services.AddSingleton<EventsPageViewModel>();
         services.AddSingleton<AnalyticsPageViewModel>();
         services.AddSingleton<NotificationSettingsViewModel>();
+        services.AddSingleton<NvrSettingsViewModel>();
         services.AddSingleton<SettingsPageViewModel>();
         services.AddSingleton<MorePageViewModel>();
 

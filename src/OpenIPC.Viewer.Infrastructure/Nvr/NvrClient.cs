@@ -1,0 +1,475 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using OpenIPC.Viewer.Core.Nvr;
+using OpenIPC.Viewer.Core.Platform;
+
+namespace OpenIPC.Viewer.Infrastructure.Nvr;
+
+/// <summary>
+/// Typed HTTP client for the OpenIPC NVR REST API (<c>/api/v1</c>).
+/// Reads server URL, credentials, and cached JWT from <see cref="ISecretsStore"/>
+/// so Settings changes apply without restarting the app.
+/// </summary>
+public sealed class NvrClient : INvrClient
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly TimeSpan TokenRefreshMargin = TimeSpan.FromMinutes(2);
+
+    private readonly HttpClient _http;
+    private readonly ISecretsStore _secrets;
+    private readonly ILogger<NvrClient> _logger;
+    private readonly Func<DateTimeOffset> _now;
+    private readonly SemaphoreSlim _authGate = new(1, 1);
+
+    public NvrClient(
+        HttpClient http,
+        ISecretsStore secrets,
+        ILogger<NvrClient> logger,
+        Func<DateTimeOffset>? now = null)
+    {
+        _http = http;
+        _secrets = secrets;
+        _logger = logger;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+    }
+
+    public static string NormalizeBaseUrl(string raw)
+    {
+        var trimmed = (raw ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+            return string.Empty;
+
+        if (!trimmed.Contains("://", StringComparison.Ordinal))
+            trimmed = "http://" + trimmed;
+
+        trimmed = trimmed.TrimEnd('/');
+        if (trimmed.EndsWith("/api/v1", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^"/api/v1".Length].TrimEnd('/');
+
+        return trimmed;
+    }
+
+    public async Task<bool> CheckHealthAsync(string baseUrl, CancellationToken ct)
+    {
+        var normalized = NormalizeBaseUrl(baseUrl);
+        if (normalized.Length == 0)
+            return false;
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{normalized}/api/v1/health");
+            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "OpenIPC NVR health check failed for {BaseUrl}", normalized);
+            return false;
+        }
+    }
+
+    public async Task<NvrLoginResult> LoginAsync(string baseUrl, string username, string password, CancellationToken ct)
+    {
+        var normalized = NormalizeBaseUrl(baseUrl);
+        if (normalized.Length == 0)
+            throw new NvrNotConfiguredException();
+
+        var payload = JsonSerializer.Serialize(new LoginRequestDto(username, password));
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{normalized}/api/v1/auth/login")
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+        };
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw BuildException(resp.StatusCode, body);
+
+        var dto = JsonSerializer.Deserialize<LoginResponseDto>(body, JsonOptions)
+            ?? throw new NvrException((int)resp.StatusCode, "Empty login response from OpenIPC NVR.");
+
+        if (string.IsNullOrWhiteSpace(dto.Token))
+            throw new NvrException((int)resp.StatusCode, "OpenIPC NVR login response did not include a token.");
+
+        var user = dto.User is null
+            ? null
+            : new NvrUser(dto.User.Id ?? string.Empty, dto.User.Username ?? username, dto.User.Role ?? string.Empty);
+
+        return new NvrLoginResult(dto.Token, dto.ExpiresAt, user);
+    }
+
+    public async Task<IReadOnlyList<NvrCamera>> GetCamerasAsync(CancellationToken ct)
+    {
+        var body = await SendAuthedStringAsync(HttpMethod.Get, "/api/v1/cameras", jsonBody: null, ct).ConfigureAwait(false);
+        var items = JsonSerializer.Deserialize<List<CameraDto>>(body, JsonOptions) ?? new List<CameraDto>();
+        var result = new List<NvrCamera>(items.Count);
+        foreach (var c in items)
+        {
+            if (string.IsNullOrWhiteSpace(c.Id))
+                continue;
+            result.Add(new NvrCamera(
+                Id: c.Id!,
+                Name: string.IsNullOrWhiteSpace(c.Name) ? (c.Ip ?? c.Id!) : c.Name!.Trim(),
+                Ip: c.Ip,
+                Firmware: c.Firmware,
+                Status: c.Status,
+                HasPtz: c.Ptz));
+        }
+        return result;
+    }
+
+    public async Task<NvrClientStream?> GetClientStreamAsync(string nvrCameraId, CancellationToken ct)
+    {
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/client-stream";
+        using var resp = await SendAuthedRawAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
+        if (resp.StatusCode == HttpStatusCode.Conflict)
+            return null;
+
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw BuildException(resp.StatusCode, body);
+
+        var dto = JsonSerializer.Deserialize<ClientStreamDto>(body, JsonOptions);
+        if (dto is null || string.IsNullOrWhiteSpace(dto.MainPath))
+            return null;
+
+        return new NvrClientStream(
+            ServerIp: dto.ServerIp ?? string.Empty,
+            Port: dto.Port > 0 ? dto.Port : 9784,
+            Username: dto.Username,
+            Password: dto.Password,
+            MainPath: dto.MainPath!,
+            SubPath: string.IsNullOrWhiteSpace(dto.SubPath) ? null : dto.SubPath);
+    }
+
+    public async Task<byte[]> GetSnapshotAsync(string nvrCameraId, CancellationToken ct)
+    {
+        var (_, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/snapshot?jwt={Uri.EscapeDataString(token)}";
+        using var resp = await SendAuthedRawAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw BuildException(resp.StatusCode, await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<byte[]> GetPreviewAsync(string nvrCameraId, int width, CancellationToken ct)
+    {
+        var clamped = Math.Clamp(width, 160, 640);
+        var (_, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/preview?jwt={Uri.EscapeDataString(token)}&w={clamped}";
+        using var resp = await SendAuthedRawAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw BuildException(resp.StatusCode, await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<NvrPtzStatus> GetPtzStatusAsync(string nvrCameraId, CancellationToken ct)
+    {
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/ptz/status";
+        var body = await SendAuthedStringAsync(HttpMethod.Get, path, jsonBody: null, ct).ConfigureAwait(false);
+        var dto = JsonSerializer.Deserialize<PtzStatusDto>(body, JsonOptions);
+        return dto is null
+            ? new NvrPtzStatus(0, 0, 0, false)
+            : new NvrPtzStatus(dto.Pan, dto.Tilt, dto.Zoom, dto.SupportsPtz);
+    }
+
+    public async Task MovePtzAsync(string nvrCameraId, double pan, double tilt, double zoom, int durationMs, CancellationToken ct)
+    {
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/ptz/move";
+        var payload = JsonSerializer.Serialize(new PtzMoveDto(
+            Math.Clamp(pan, -1.0, 1.0),
+            Math.Clamp(tilt, -1.0, 1.0),
+            Math.Clamp(zoom, -1.0, 1.0),
+            Math.Clamp(durationMs, 100, 5000)));
+        _ = await SendAuthedStringAsync(HttpMethod.Post, path, payload, ct).ConfigureAwait(false);
+    }
+
+    public async Task StopPtzAsync(string nvrCameraId, CancellationToken ct)
+    {
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/ptz/stop";
+        _ = await SendAuthedStringAsync(HttpMethod.Post, path, jsonBody: null, ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<NvrPtzPreset>> GetPtzPresetsAsync(string nvrCameraId, CancellationToken ct)
+    {
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/ptz/presets";
+        var body = await SendAuthedStringAsync(HttpMethod.Get, path, jsonBody: null, ct).ConfigureAwait(false);
+        var items = JsonSerializer.Deserialize<List<PtzPresetDto>>(body, JsonOptions) ?? new List<PtzPresetDto>();
+        var list = new List<NvrPtzPreset>(items.Count);
+        foreach (var p in items)
+        {
+            if (string.IsNullOrWhiteSpace(p.Token))
+                continue;
+            list.Add(new NvrPtzPreset(p.Token!, string.IsNullOrWhiteSpace(p.Name) ? p.Token! : p.Name!));
+        }
+        return list;
+    }
+
+    public async Task GotoPtzPresetAsync(string nvrCameraId, string token, CancellationToken ct)
+    {
+        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/ptz/presets/goto";
+        var payload = JsonSerializer.Serialize(new PtzGotoPresetDto(token));
+        _ = await SendAuthedStringAsync(HttpMethod.Post, path, payload, ct).ConfigureAwait(false);
+    }
+
+    public async Task<NvrRecordingsPage> GetRecordingsAsync(string nvrCameraId, int page, int pageSize, CancellationToken ct)
+    {
+        var path = $"/api/v1/recordings?camera_id={Uri.EscapeDataString(nvrCameraId)}&page={Math.Max(1, page)}&page_size={Math.Clamp(pageSize, 1, 200)}";
+        var body = await SendAuthedStringAsync(HttpMethod.Get, path, jsonBody: null, ct).ConfigureAwait(false);
+        var dto = JsonSerializer.Deserialize<RecordingsPageDto>(body, JsonOptions);
+        if (dto is null)
+            return new NvrRecordingsPage(Array.Empty<NvrRecording>(), 0, page, pageSize);
+
+        var items = new List<NvrRecording>(dto.Recordings?.Count ?? 0);
+        if (dto.Recordings is not null)
+        {
+            foreach (var r in dto.Recordings)
+            {
+                if (MapRecording(r) is { } rec)
+                    items.Add(rec);
+            }
+        }
+        return new NvrRecordingsPage(items, dto.Total, dto.Page, dto.PageSize);
+    }
+
+    public async Task<NvrRecording> GetRecordingAsync(string recordingId, CancellationToken ct)
+    {
+        var path = $"/api/v1/recordings/{Uri.EscapeDataString(recordingId)}";
+        var body = await SendAuthedStringAsync(HttpMethod.Get, path, jsonBody: null, ct).ConfigureAwait(false);
+        var dto = JsonSerializer.Deserialize<RecordingDto>(body, JsonOptions);
+        return MapRecording(dto) ?? throw new NvrException(500, "Invalid recording payload from OpenIPC NVR.");
+    }
+
+    private async Task<string> SendAuthedStringAsync(HttpMethod method, string relativePath, string? jsonBody, CancellationToken ct)
+    {
+        using var resp = await SendAuthedRawAsync(() =>
+        {
+            var req = new HttpRequestMessage(method, relativePath);
+            if (jsonBody is not null)
+                req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+            return req;
+        }, ct).ConfigureAwait(false);
+
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw BuildException(resp.StatusCode, body);
+        return body;
+    }
+
+    private async Task<HttpResponseMessage> SendAuthedRawAsync(Func<HttpRequestMessage> factory, CancellationToken ct)
+    {
+        var (baseUrl, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
+        var resp = await SendOnceAsync(baseUrl, token, factory, ct).ConfigureAwait(false);
+        if (resp.StatusCode != HttpStatusCode.Unauthorized)
+            return resp;
+
+        resp.Dispose();
+        _logger.LogDebug("OpenIPC NVR returned 401; refreshing JWT and retrying.");
+        (baseUrl, token) = await GetConfigAndTokenAsync(forceRefresh: true, ct).ConfigureAwait(false);
+        return await SendOnceAsync(baseUrl, token, factory, ct).ConfigureAwait(false);
+    }
+
+    private async Task<HttpResponseMessage> SendOnceAsync(
+        string baseUrl, string token, Func<HttpRequestMessage> factory, CancellationToken ct)
+    {
+        using var req = factory();
+        var rel = req.RequestUri?.OriginalString ?? string.Empty;
+        req.RequestUri = new Uri(baseUrl + rel, UriKind.Absolute);
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await _http.SendAsync(req, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(string BaseUrl, string Token)> GetConfigAndTokenAsync(bool forceRefresh, CancellationToken ct)
+    {
+        var baseUrl = NormalizeBaseUrl(await _secrets.GetAsync(NvrSecretKeys.ServerUrl, ct).ConfigureAwait(false) ?? string.Empty);
+        if (baseUrl.Length == 0)
+            throw new NvrNotConfiguredException();
+
+        if (!forceRefresh)
+        {
+            var cached = await TryReadValidTokenAsync(ct).ConfigureAwait(false);
+            if (cached is not null)
+                return (baseUrl, cached);
+        }
+
+        await _authGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!forceRefresh)
+            {
+                var cached = await TryReadValidTokenAsync(ct).ConfigureAwait(false);
+                if (cached is not null)
+                    return (baseUrl, cached);
+            }
+
+            var username = await _secrets.GetAsync(NvrSecretKeys.Username, ct).ConfigureAwait(false);
+            var password = await _secrets.GetAsync(NvrSecretKeys.Password, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(username) || password is null)
+                throw new NvrNotConfiguredException();
+
+            var login = await LoginAsync(baseUrl, username, password, ct).ConfigureAwait(false);
+            await _secrets.SetAsync(NvrSecretKeys.Token, login.Token, ct).ConfigureAwait(false);
+            if (login.ExpiresAtUnixSeconds > 0)
+            {
+                await _secrets.SetAsync(
+                    NvrSecretKeys.TokenExpiresAt,
+                    login.ExpiresAtUnixSeconds.ToString(CultureInfo.InvariantCulture),
+                    ct).ConfigureAwait(false);
+            }
+            return (baseUrl, login.Token);
+        }
+        finally
+        {
+            _authGate.Release();
+        }
+    }
+
+    private async Task<string?> TryReadValidTokenAsync(CancellationToken ct)
+    {
+        var token = await _secrets.GetAsync(NvrSecretKeys.Token, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(token))
+            return null;
+
+        var expRaw = await _secrets.GetAsync(NvrSecretKeys.TokenExpiresAt, ct).ConfigureAwait(false);
+        if (long.TryParse(expRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var expUnix) && expUnix > 0)
+        {
+            var expiresAt = DateTimeOffset.FromUnixTimeSeconds(expUnix);
+            if (_now() + TokenRefreshMargin >= expiresAt)
+                return null;
+        }
+
+        return token;
+    }
+
+    private static NvrRecording? MapRecording(RecordingDto? dto)
+    {
+        if (dto is null || string.IsNullOrWhiteSpace(dto.Id) || string.IsNullOrWhiteSpace(dto.Url))
+            return null;
+        return new NvrRecording(
+            Id: dto.Id!,
+            CameraId: dto.CameraId ?? string.Empty,
+            StartTime: dto.StartTime,
+            EndTime: dto.EndTime,
+            DurationSeconds: dto.Duration,
+            FileSizeBytes: dto.FileSize,
+            Url: dto.Url!);
+    }
+
+    private static NvrException BuildException(HttpStatusCode statusCode, string body)
+    {
+        string? message = null;
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            try
+            {
+                var err = JsonSerializer.Deserialize<ErrorDto>(body, JsonOptions);
+                if (!string.IsNullOrWhiteSpace(err?.Error))
+                    message = err.Error;
+            }
+            catch (JsonException)
+            {
+                // Non-JSON error body (e.g. reverse proxy HTML).
+            }
+        }
+
+        return new NvrException((int)statusCode, message ?? $"OpenIPC NVR returned HTTP {(int)statusCode} ({statusCode}).");
+    }
+
+    private sealed record LoginRequestDto(
+        [property: JsonPropertyName("username")] string Username,
+        [property: JsonPropertyName("password")] string Password);
+
+    private sealed class LoginResponseDto
+    {
+        [JsonPropertyName("token")] public string? Token { get; set; }
+        [JsonPropertyName("expires_at")] public long ExpiresAt { get; set; }
+        [JsonPropertyName("user")] public UserDto? User { get; set; }
+    }
+
+    private sealed class UserDto
+    {
+        [JsonPropertyName("id")] public string? Id { get; set; }
+        [JsonPropertyName("username")] public string? Username { get; set; }
+        [JsonPropertyName("role")] public string? Role { get; set; }
+    }
+
+    private sealed class CameraDto
+    {
+        [JsonPropertyName("id")] public string? Id { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("ip")] public string? Ip { get; set; }
+        [JsonPropertyName("firmware")] public string? Firmware { get; set; }
+        [JsonPropertyName("status")] public string? Status { get; set; }
+        [JsonPropertyName("ptz")] public bool Ptz { get; set; }
+    }
+
+    private sealed class ClientStreamDto
+    {
+        [JsonPropertyName("server_ip")] public string? ServerIp { get; set; }
+        [JsonPropertyName("port")] public int Port { get; set; }
+        [JsonPropertyName("username")] public string? Username { get; set; }
+        [JsonPropertyName("password")] public string? Password { get; set; }
+        [JsonPropertyName("main_path")] public string? MainPath { get; set; }
+        [JsonPropertyName("sub_path")] public string? SubPath { get; set; }
+    }
+
+    private sealed class PtzStatusDto
+    {
+        [JsonPropertyName("pan")] public double Pan { get; set; }
+        [JsonPropertyName("tilt")] public double Tilt { get; set; }
+        [JsonPropertyName("zoom")] public double Zoom { get; set; }
+        [JsonPropertyName("supports_ptz")] public bool SupportsPtz { get; set; }
+    }
+
+    private sealed record PtzMoveDto(
+        [property: JsonPropertyName("pan")] double Pan,
+        [property: JsonPropertyName("tilt")] double Tilt,
+        [property: JsonPropertyName("zoom")] double Zoom,
+        [property: JsonPropertyName("duration_ms")] int DurationMs);
+
+    private sealed class PtzPresetDto
+    {
+        [JsonPropertyName("token")] public string? Token { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+    }
+
+    private sealed record PtzGotoPresetDto([property: JsonPropertyName("token")] string Token);
+
+    private sealed class RecordingsPageDto
+    {
+        [JsonPropertyName("recordings")] public List<RecordingDto>? Recordings { get; set; }
+        [JsonPropertyName("total")] public int Total { get; set; }
+        [JsonPropertyName("page")] public int Page { get; set; }
+        [JsonPropertyName("page_size")] public int PageSize { get; set; }
+    }
+
+    private sealed class RecordingDto
+    {
+        [JsonPropertyName("id")] public string? Id { get; set; }
+        [JsonPropertyName("camera_id")] public string? CameraId { get; set; }
+        [JsonPropertyName("start_time")] public DateTimeOffset StartTime { get; set; }
+        [JsonPropertyName("end_time")] public DateTimeOffset EndTime { get; set; }
+        [JsonPropertyName("duration")] public double Duration { get; set; }
+        [JsonPropertyName("file_size")] public long FileSize { get; set; }
+        [JsonPropertyName("url")] public string? Url { get; set; }
+    }
+
+    private sealed class ErrorDto
+    {
+        [JsonPropertyName("error")] public string? Error { get; set; }
+    }
+}

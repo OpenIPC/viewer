@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using OpenIPC.Viewer.Core.Entities;
+using OpenIPC.Viewer.Core.Nvr;
+using OpenIPC.Viewer.Core.Persistence;
+using OpenIPC.Viewer.Core.Platform;
+using OpenIPC.Viewer.Core.Services;
+
+namespace OpenIPC.Viewer.Infrastructure.Nvr;
+
+/// <summary>
+/// Synchronizes cameras from a configured OpenIPC NVR server into the local
+/// camera repository using NVR's proxied <c>client-stream</c> RTSP endpoints.
+/// Only cameras imported by this service are modified or removed.
+/// </summary>
+public sealed class NvrCameraSync : INvrCameraSync
+{
+    private readonly INvrClient _nvr;
+    private readonly ICameraRepository _cameras;
+    private readonly CameraDirectoryService _directory;
+    private readonly ISecretsStore _secrets;
+    private readonly ILogger<NvrCameraSync> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public NvrCameraSync(
+        INvrClient nvr,
+        ICameraRepository cameras,
+        CameraDirectoryService directory,
+        ISecretsStore secrets,
+        ILogger<NvrCameraSync> logger)
+    {
+        _nvr = nvr;
+        _cameras = cameras;
+        _directory = directory;
+        _secrets = secrets;
+        _logger = logger;
+    }
+
+    public async Task<NvrCameraSyncResult> SyncAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var serverUrl = NvrClient.NormalizeBaseUrl(
+                await _secrets.GetAsync(NvrSecretKeys.ServerUrl, ct).ConfigureAwait(false) ?? string.Empty);
+            var username = await _secrets.GetAsync(NvrSecretKeys.Username, ct).ConfigureAwait(false);
+            if (serverUrl.Length == 0 || string.IsNullOrWhiteSpace(username))
+                return NvrCameraSyncResult.None;
+
+            IReadOnlyList<NvrCamera> remoteCameras;
+            try
+            {
+                remoteCameras = await _nvr.GetCamerasAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogInformation(ex, "OpenIPC NVR camera sync skipped: could not list cameras.");
+                return NvrCameraSyncResult.None;
+            }
+
+            var fallbackHost = TryExtractHost(serverUrl);
+            var playable = new Dictionary<string, (NvrCamera Camera, NvrClientStream Stream)>(StringComparer.Ordinal);
+            var skippedNoChannel = 0;
+
+            foreach (var cam in remoteCameras)
+            {
+                try
+                {
+                    var stream = await _nvr.GetClientStreamAsync(cam.Id, ct).ConfigureAwait(false);
+                    if (stream is null)
+                    {
+                        skippedNoChannel++;
+                        continue;
+                    }
+                    playable[cam.Id] = (cam, stream);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "OpenIPC NVR client-stream failed for camera {CameraId} ({Name}).", cam.Id, cam.Name);
+                }
+            }
+
+            var localBindings = await ReadBindingsAsync(ct).ConfigureAwait(false);
+            var localByNvrId = new Dictionary<string, LocalBinding>(StringComparer.Ordinal);
+            foreach (var binding in localBindings)
+                localByNvrId[binding.NvrCameraId] = binding;
+
+            var added = 0;
+            var updated = 0;
+            foreach (var (nvrCam, stream) in playable.Values)
+            {
+                var host = ResolveStreamHost(stream.ServerIp, fallbackHost);
+                if (host.Length == 0)
+                    continue;
+
+                var mainUri = BuildRtspUri(host, stream.Port, stream.MainPath);
+                var subUri = string.IsNullOrWhiteSpace(stream.SubPath)
+                    ? null
+                    : BuildRtspUri(host, stream.Port, stream.SubPath!);
+                var creds = !string.IsNullOrWhiteSpace(stream.Username)
+                    ? new CameraCredentials(stream.Username!, stream.Password ?? string.Empty)
+                    : null;
+
+                if (!localByNvrId.TryGetValue(nvrCam.Id, out var existing))
+                {
+                    await ImportAsync(nvrCam, host, mainUri, subUri, creds, ct).ConfigureAwait(false);
+                    added++;
+                }
+                else if (existing.Imported)
+                {
+                    if (await SyncExistingAsync(existing.Camera, nvrCam, host, mainUri, subUri, creds, ct).ConfigureAwait(false))
+                        updated++;
+                }
+            }
+
+            var removed = 0;
+            var remoteIds = new HashSet<string>(remoteCameras.Select(c => c.Id), StringComparer.Ordinal);
+            foreach (var binding in localBindings)
+            {
+                if (!binding.Imported)
+                    continue;
+                // Only remove when the camera was actually deleted from NVR (or its external
+                // channel was removed and it's no longer in the playable set).
+                if (!playable.ContainsKey(binding.NvrCameraId) && !remoteIds.Contains(binding.NvrCameraId))
+                {
+                    await RemoveAsync(binding.Camera, ct).ConfigureAwait(false);
+                    removed++;
+                }
+            }
+
+            if (added > 0 || updated > 0 || removed > 0 || skippedNoChannel > 0)
+            {
+                _logger.LogInformation(
+                    "OpenIPC NVR sync: {Added} added, {Updated} updated, {Removed} removed, {Skipped} without external RTSP channel.",
+                    added, updated, removed, skippedNoChannel);
+            }
+
+            return new NvrCameraSyncResult(added, updated, removed, skippedNoChannel, playable.Count);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<int> RemoveImportedAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var removed = 0;
+            foreach (var binding in await ReadBindingsAsync(ct).ConfigureAwait(false))
+            {
+                if (!binding.Imported)
+                    continue;
+                await RemoveAsync(binding.Camera, ct).ConfigureAwait(false);
+                removed++;
+            }
+            return removed;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task ImportAsync(
+        NvrCamera nvrCam,
+        string host,
+        Uri mainUri,
+        Uri? subUri,
+        CameraCredentials? creds,
+        CancellationToken ct)
+    {
+        var req = new NewCameraRequest(
+            Name: nvrCam.Name,
+            Host: host,
+            HttpPort: 80,
+            OnvifPort: null,
+            RtspMainUri: mainUri,
+            RtspSubUri: subUri,
+            Credentials: creds);
+
+        var id = await _directory.AddAsync(req, ct).ConfigureAwait(false);
+        var added = await _cameras.GetAsync(id, ct).ConfigureAwait(false);
+        if (added is not null && (nvrCam.HasPtz || !string.IsNullOrWhiteSpace(nvrCam.Firmware)))
+        {
+            await _cameras.UpdateAsync(
+                added with
+                {
+                    HasPtz = nvrCam.HasPtz,
+                    FirmwareVersion = nvrCam.Firmware,
+                    UpdatedAt = DateTime.UtcNow
+                },
+                ct).ConfigureAwait(false);
+        }
+
+        var idStr = id.ToString();
+        await _secrets.SetAsync(NvrSecretKeys.NvrCameraId(idStr), nvrCam.Id, ct).ConfigureAwait(false);
+        await _secrets.SetAsync(NvrSecretKeys.NvrImported(idStr), "1", ct).ConfigureAwait(false);
+        await _secrets.SetAsync(NvrSecretKeys.NvrName(idStr), nvrCam.Name, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> SyncExistingAsync(
+        Camera local,
+        NvrCamera nvrCam,
+        string host,
+        Uri mainUri,
+        Uri? subUri,
+        CameraCredentials? creds,
+        CancellationToken ct)
+    {
+        var idStr = local.Id.ToString();
+        var nameKey = NvrSecretKeys.NvrName(idStr);
+        var lastSyncedName = await _secrets.GetAsync(nameKey, ct).ConfigureAwait(false);
+
+        // Follow remote renames only while the camera still carries the name we last gave it.
+        var targetName = lastSyncedName is null || string.Equals(local.Name, lastSyncedName, StringComparison.Ordinal)
+            ? nvrCam.Name
+            : local.Name;
+
+        var changed = !string.Equals(local.Name, targetName, StringComparison.Ordinal)
+            || !string.Equals(local.Host, host, StringComparison.OrdinalIgnoreCase)
+            || !Uri.Equals(local.RtspMainUri, mainUri)
+            || !Uri.Equals(local.RtspSubUri, subUri)
+            || local.HasPtz != nvrCam.HasPtz
+            || !string.Equals(local.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal);
+
+        if (changed)
+        {
+            await _directory.UpdateAsync(
+                local.Id,
+                new UpdateCameraRequest(
+                    Name: targetName,
+                    Host: host,
+                    HttpPort: local.HttpPort,
+                    OnvifPort: local.OnvifPort,
+                    RtspMainUri: mainUri,
+                    RtspSubUri: subUri,
+                    Credentials: creds,
+                    GroupId: local.GroupId,
+                    StreamQualityOverride: local.StreamQualityOverride,
+                    SshPort: local.SshPort,
+                    Analytics: local.Analytics),
+                ct).ConfigureAwait(false);
+
+            var refreshed = await _cameras.GetAsync(local.Id, ct).ConfigureAwait(false);
+            if (refreshed is not null && (refreshed.HasPtz != nvrCam.HasPtz || !string.Equals(refreshed.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal)))
+            {
+                await _cameras.UpdateAsync(
+                    refreshed with
+                    {
+                        HasPtz = nvrCam.HasPtz,
+                        FirmwareVersion = nvrCam.Firmware,
+                        UpdatedAt = DateTime.UtcNow
+                    },
+                    ct).ConfigureAwait(false);
+            }
+        }
+        else if (creds is not null)
+        {
+            // Keep rotated external RTSP credentials fresh even if the URI stayed the same.
+            await _directory.UpdateAsync(
+                local.Id,
+                new UpdateCameraRequest(
+                    Name: local.Name,
+                    Host: local.Host,
+                    HttpPort: local.HttpPort,
+                    OnvifPort: local.OnvifPort,
+                    RtspMainUri: local.RtspMainUri,
+                    RtspSubUri: local.RtspSubUri,
+                    Credentials: creds,
+                    GroupId: local.GroupId,
+                    StreamQualityOverride: local.StreamQualityOverride,
+                    SshPort: local.SshPort,
+                    Analytics: local.Analytics),
+                ct).ConfigureAwait(false);
+        }
+
+        if (!string.Equals(lastSyncedName, nvrCam.Name, StringComparison.Ordinal))
+            await _secrets.SetAsync(nameKey, nvrCam.Name, ct).ConfigureAwait(false);
+
+        return changed;
+    }
+
+    private async Task RemoveAsync(Camera camera, CancellationToken ct)
+    {
+        var idStr = camera.Id.ToString();
+        await _directory.RemoveAsync(camera.Id, ct).ConfigureAwait(false);
+        await _secrets.RemoveAsync(NvrSecretKeys.NvrCameraId(idStr), ct).ConfigureAwait(false);
+        await _secrets.RemoveAsync(NvrSecretKeys.NvrImported(idStr), ct).ConfigureAwait(false);
+        await _secrets.RemoveAsync(NvrSecretKeys.NvrName(idStr), ct).ConfigureAwait(false);
+    }
+
+    private async Task<List<LocalBinding>> ReadBindingsAsync(CancellationToken ct)
+    {
+        var all = await _cameras.GetAllAsync(ct).ConfigureAwait(false);
+        var list = new List<LocalBinding>();
+        foreach (var cam in all)
+        {
+            var idStr = cam.Id.ToString();
+            var nvrId = await _secrets.GetAsync(NvrSecretKeys.NvrCameraId(idStr), ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(nvrId))
+                continue;
+            var imported = string.Equals(
+                await _secrets.GetAsync(NvrSecretKeys.NvrImported(idStr), ct).ConfigureAwait(false),
+                "1",
+                StringComparison.Ordinal);
+            list.Add(new LocalBinding(cam, nvrId!, imported));
+        }
+        return list;
+    }
+
+    private static string ResolveStreamHost(string? serverIp, string fallbackHost)
+    {
+        var ip = (serverIp ?? string.Empty).Trim();
+        if (ip.Length == 0
+            || string.Equals(ip, "localhost", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ip, "127.0.0.1", StringComparison.Ordinal)
+            || string.Equals(ip, "0.0.0.0", StringComparison.Ordinal))
+        {
+            return fallbackHost;
+        }
+        return ip;
+    }
+
+    private static string TryExtractHost(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : string.Empty;
+
+    private static Uri BuildRtspUri(string host, int port, string path)
+    {
+        var normalizedPath = path.StartsWith('/') ? path : "/" + path;
+        return new Uri($"rtsp://{host}:{port}{normalizedPath}", UriKind.Absolute);
+    }
+
+    private sealed record LocalBinding(Camera Camera, string NvrCameraId, bool Imported);
+}

@@ -154,6 +154,9 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
     // (types, thresholds, style, sound, external actions).
     public NotificationSettingsViewModel Notifications { get; }
 
+    public NvrSettingsViewModel? Nvr { get; }
+    public bool HasNvr => Nvr is not null;
+
     // Streq cloud (Phase 18). Creds live in ISecretsStore, not UserSettings, so they're not saved by
     // the generic Persist() path. The sign-in form is shared with the beta gate (StreqForm); this
     // page owns what "signed in" looks like: the account, whether the cloud answers, and which
@@ -436,8 +439,10 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         UpdateService updates,
         ILogger<SettingsPageViewModel> logger,
         CloudCameraSyncService? cloudCameras = null,
-        IStreqPush? push = null)
+        IStreqPush? push = null,
+        NvrSettingsViewModel? nvr = null)
     {
+        Nvr = nvr;
         _cloudCameras = cloudCameras;
         _push = push;
         if (push is not null)
@@ -510,6 +515,8 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         _ = LoadActionsAsync();
         // Streq creds are async (secrets store) — hydrate after the sync Load.
         _ = LoadStreqAsync();
+        if (Nvr is not null)
+            _ = Nvr.RefreshStateAsync();
     }
 
     private async Task LoadStreqAsync()
