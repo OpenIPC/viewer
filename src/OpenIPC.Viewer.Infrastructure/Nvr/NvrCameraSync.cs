@@ -187,11 +187,13 @@ public sealed class NvrCameraSync : INvrCameraSync
 
         var id = await _directory.AddAsync(req, ct).ConfigureAwait(false);
         var added = await _cameras.GetAsync(id, ct).ConfigureAwait(false);
-        if (added is not null && (nvrCam.HasPtz || !string.IsNullOrWhiteSpace(nvrCam.Firmware)))
+        var profileToken = NvrCameraTokens.Format(nvrCam.Id);
+        if (added is not null)
         {
             await _cameras.UpdateAsync(
                 added with
                 {
+                    OnvifProfileToken = profileToken,
                     HasPtz = nvrCam.HasPtz,
                     FirmwareVersion = nvrCam.Firmware,
                     UpdatedAt = DateTime.UtcNow
@@ -223,10 +225,12 @@ public sealed class NvrCameraSync : INvrCameraSync
             ? nvrCam.Name
             : local.Name;
 
+        var profileToken = NvrCameraTokens.Format(nvrCam.Id);
         var changed = !string.Equals(local.Name, targetName, StringComparison.Ordinal)
             || !string.Equals(local.Host, host, StringComparison.OrdinalIgnoreCase)
             || !Uri.Equals(local.RtspMainUri, mainUri)
             || !Uri.Equals(local.RtspSubUri, subUri)
+            || !string.Equals(local.OnvifProfileToken, profileToken, StringComparison.Ordinal)
             || local.HasPtz != nvrCam.HasPtz
             || !string.Equals(local.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal);
 
@@ -249,11 +253,15 @@ public sealed class NvrCameraSync : INvrCameraSync
                 ct).ConfigureAwait(false);
 
             var refreshed = await _cameras.GetAsync(local.Id, ct).ConfigureAwait(false);
-            if (refreshed is not null && (refreshed.HasPtz != nvrCam.HasPtz || !string.Equals(refreshed.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal)))
+            if (refreshed is not null
+                && (!string.Equals(refreshed.OnvifProfileToken, profileToken, StringComparison.Ordinal)
+                    || refreshed.HasPtz != nvrCam.HasPtz
+                    || !string.Equals(refreshed.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal)))
             {
                 await _cameras.UpdateAsync(
                     refreshed with
                     {
+                        OnvifProfileToken = profileToken,
                         HasPtz = nvrCam.HasPtz,
                         FirmwareVersion = nvrCam.Firmware,
                         UpdatedAt = DateTime.UtcNow

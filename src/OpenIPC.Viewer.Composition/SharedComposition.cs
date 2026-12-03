@@ -81,8 +81,15 @@ public static class SharedComposition
         services.AddSingleton<IImageEditor, OpenIPC.Viewer.Video.Imaging.SkiaImageEditor>();
         services.AddSingleton<ISnapshotService, SnapshotService>();
         // Cheap HTTP still grab (no decoder) — powers the grid "stills" mode and
-        // the timelapse archive.
-        services.AddSingleton<ISnapshotFrameSource, OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>();
+        // the timelapse archive. NvrSnapshotFrameSource intercepts OpenIPC NVR
+        // cameras and fetches /preview or /snapshot from the NVR instead.
+        services.AddSingleton<OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>();
+        services.AddSingleton<ISnapshotFrameSource>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrSnapshotFrameSource(
+                sp.GetRequiredService<OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Nvr.INvrClient>(),
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Nvr.NvrSnapshotFrameSource>>()));
         // Timelapse (private): no-op fallback so the interface resolves on mobile;
         // the desktop head overrides with the ffmpeg-backed service.
         services.TryAddSingleton<OpenIPC.Viewer.Core.Timelapse.ITimelapseService,
@@ -115,11 +122,14 @@ public static class SharedComposition
         services.AddSingleton<IAudioBackchannelClient,
             OpenIPC.Viewer.Devices.Backchannel.RtspBackchannelClient>();
 
-        // ONVIF — hand-rolled SOAP over HttpClient/XDocument (trim-safe). Replaces
-        // the WCF OnvifCoreClient, whose XmlSerializer can't build under the
-        // Android linker ("XmlType reflection error" on DeviceEntity). Same
-        // IOnvifClient contract, so the swap is DI-only.
-        services.AddSingleton<IOnvifClient, SoapOnvifClient>();
+        // ONVIF — hand-rolled SOAP over HttpClient/XDocument (trim-safe). Wrapped
+        // by NvrRoutingOnvifClient so PTZ on OpenIPC NVR cameras routes through
+        // the NVR REST API without direct LAN access to the camera.
+        services.AddSingleton<SoapOnvifClient>();
+        services.AddSingleton<IOnvifClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrRoutingOnvifClient(
+                sp.GetRequiredService<SoapOnvifClient>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Nvr.INvrClient>()));
         services.AddSingleton<OnvifProbeService>();
         services.AddSingleton<IDiscoveryService, WsDiscoveryService>();
         // Discovery v2: aggregate sources behind one pipeline. ONVIF wraps the
