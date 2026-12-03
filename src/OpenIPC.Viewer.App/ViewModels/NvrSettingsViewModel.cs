@@ -47,9 +47,23 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
     [ObservableProperty] private string _warningText = string.Empty;
 
     public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
+    public bool HasErrorStatus => HasStatus && IsError;
+    public bool HasInfoStatus => HasStatus && !IsError;
     public bool HasWarning => !string.IsNullOrWhiteSpace(WarningText);
 
-    partial void OnStatusTextChanged(string value) => OnPropertyChanged(nameof(HasStatus));
+    partial void OnStatusTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasStatus));
+        OnPropertyChanged(nameof(HasErrorStatus));
+        OnPropertyChanged(nameof(HasInfoStatus));
+    }
+
+    partial void OnIsErrorChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasErrorStatus));
+        OnPropertyChanged(nameof(HasInfoStatus));
+    }
+
     partial void OnWarningTextChanged(string value) => OnPropertyChanged(nameof(HasWarning));
 
     public NvrSettingsViewModel(
@@ -240,6 +254,17 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
 
     private void ApplySyncFeedback(NvrCameraSyncResult result)
     {
+        if (!result.Succeeded)
+        {
+            IsError = true;
+            StatusText = string.Format(
+                CultureInfo.CurrentCulture,
+                Localizer.Instance["Settings.Nvr.Error.Unreachable"],
+                result.Error);
+            WarningText = string.Empty;
+            return;
+        }
+
         IsError = false;
         StatusText = string.Format(
             CultureInfo.CurrentCulture,

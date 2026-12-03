@@ -128,6 +128,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
     public bool AnalyticsEnabled => _camera.AnalyticsOrDefault.Enabled;
 
+    public bool IsNvrCamera => OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(_camera.OnvifProfileToken, out _);
+
+    public bool ShowDetectionBoxes => AnalyticsEnabled || IsNvrCamera;
+
     // Source frame aspect (width/height) so DetectionOverlay maps boxes into
     // the letterboxed video rect; 0 until telemetry → overlay uses full bounds.
     public double SourceAspect =>

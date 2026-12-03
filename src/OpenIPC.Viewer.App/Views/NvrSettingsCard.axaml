@@ -62,10 +62,16 @@
                   Content="{Binding [Settings.Nvr.Connect], Source={x:Static svc:Localizer.Instance}}" />
 
           <TextBlock Text="{Binding StatusText}"
-                     IsVisible="{Binding HasStatus}"
+                     IsVisible="{Binding HasErrorStatus}"
                      TextWrapping="Wrap"
                      FontSize="{StaticResource FontSizeSm}"
                      Foreground="{StaticResource DangerBrush}" />
+
+          <TextBlock Text="{Binding StatusText}"
+                     IsVisible="{Binding HasInfoStatus}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
         </StackPanel>
       </Border>
     </Grid>
@@ -127,7 +133,13 @@
           </Grid>
 
           <TextBlock Text="{Binding StatusText}"
-                     IsVisible="{Binding HasStatus}"
+                     IsVisible="{Binding HasErrorStatus}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource DangerBrush}" />
+
+          <TextBlock Text="{Binding StatusText}"
+                     IsVisible="{Binding HasInfoStatus}"
                      TextWrapping="Wrap"
                      FontSize="{StaticResource FontSizeSm}"
                      Foreground="{StaticResource TextSecondaryBrush}" />

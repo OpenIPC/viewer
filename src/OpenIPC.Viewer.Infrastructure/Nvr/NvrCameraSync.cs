@@ -59,12 +59,13 @@ public sealed class NvrCameraSync : INvrCameraSync
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogInformation(ex, "OpenIPC NVR camera sync skipped: could not list cameras.");
-                return NvrCameraSyncResult.None;
+                return NvrCameraSyncResult.Failed(ex.Message);
             }
 
             var fallbackHost = TryExtractHost(serverUrl);
             var playable = new Dictionary<string, (NvrCamera Camera, NvrClientStream Stream)>(StringComparer.Ordinal);
-            var skippedNoChannel = 0;
+            var confirmedNoChannel = new HashSet<string>(StringComparer.Ordinal);
+            var transientErrors = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var cam in remoteCameras)
             {
@@ -73,16 +74,18 @@ public sealed class NvrCameraSync : INvrCameraSync
                     var stream = await _nvr.GetClientStreamAsync(cam.Id, ct).ConfigureAwait(false);
                     if (stream is null)
                     {
-                        skippedNoChannel++;
+                        confirmedNoChannel.Add(cam.Id);
                         continue;
                     }
                     playable[cam.Id] = (cam, stream);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    transientErrors.Add(cam.Id);
                     _logger.LogWarning(ex, "OpenIPC NVR client-stream failed for camera {CameraId} ({Name}).", cam.Id, cam.Name);
                 }
             }
+            var skippedNoChannel = confirmedNoChannel.Count;
 
             var localBindings = await ReadBindingsAsync(ct).ConfigureAwait(false);
             var localByNvrId = new Dictionary<string, LocalBinding>(StringComparer.Ordinal);
@@ -123,9 +126,11 @@ public sealed class NvrCameraSync : INvrCameraSync
             {
                 if (!binding.Imported)
                     continue;
-                // Only remove when the camera was actually deleted from NVR (or its external
-                // channel was removed and it's no longer in the playable set).
-                if (!playable.ContainsKey(binding.NvrCameraId) && !remoteIds.Contains(binding.NvrCameraId))
+                // Remove when the camera was deleted from NVR or its external RTSP channel
+                // was confirmed removed (409), while retaining it on transient API/network errors.
+                if (!playable.ContainsKey(binding.NvrCameraId)
+                    && !transientErrors.Contains(binding.NvrCameraId)
+                    && (!remoteIds.Contains(binding.NvrCameraId) || confirmedNoChannel.Contains(binding.NvrCameraId)))
                 {
                     await RemoveAsync(binding.Camera, ct).ConfigureAwait(false);
                     removed++;
@@ -225,6 +230,9 @@ public sealed class NvrCameraSync : INvrCameraSync
             ? nvrCam.Name
             : local.Name;
 
+        var needsCredentialClear = creds is null
+            && (local.UsernameRef is not null || local.PasswordRef is not null);
+
         var profileToken = NvrCameraTokens.Format(nvrCam.Id);
         var changed = !string.Equals(local.Name, targetName, StringComparison.Ordinal)
             || !string.Equals(local.Host, host, StringComparison.OrdinalIgnoreCase)
@@ -232,7 +240,8 @@ public sealed class NvrCameraSync : INvrCameraSync
             || !Uri.Equals(local.RtspSubUri, subUri)
             || !string.Equals(local.OnvifProfileToken, profileToken, StringComparison.Ordinal)
             || local.HasPtz != nvrCam.HasPtz
-            || !string.Equals(local.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal);
+            || !string.Equals(local.FirmwareVersion, nvrCam.Firmware, StringComparison.Ordinal)
+            || needsCredentialClear;
 
         if (changed)
         {
@@ -251,6 +260,9 @@ public sealed class NvrCameraSync : INvrCameraSync
                     SshPort: local.SshPort,
                     Analytics: local.Analytics),
                 ct).ConfigureAwait(false);
+
+            if (needsCredentialClear)
+                await _directory.ClearCredentialsAsync(local.Id, ct).ConfigureAwait(false);
 
             var refreshed = await _cameras.GetAsync(local.Id, ct).ConfigureAwait(false);
             if (refreshed is not null

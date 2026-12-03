@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.Logging;
 using OpenIPC.Viewer.App.Messages;
+using OpenIPC.Viewer.Core.Events;
 using OpenIPC.Viewer.Core.Nvr;
 
 namespace OpenIPC.Viewer.App.Services;
@@ -19,13 +20,18 @@ public sealed class NvrCameraSyncService : IDisposable
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
     private readonly INvrCameraSync _sync;
+    private readonly EventIngestionService? _ingestion;
     private readonly ILogger<NvrCameraSyncService> _logger;
     private readonly CancellationTokenSource _stop = new();
     private int _started;
 
-    public NvrCameraSyncService(INvrCameraSync sync, ILogger<NvrCameraSyncService> logger)
+    public NvrCameraSyncService(
+        INvrCameraSync sync,
+        ILogger<NvrCameraSyncService> logger,
+        EventIngestionService? ingestion = null)
     {
         _sync = sync;
+        _ingestion = ingestion;
         _logger = logger;
     }
 
@@ -44,13 +50,17 @@ public sealed class NvrCameraSyncService : IDisposable
         {
             var result = await _sync.SyncAsync(ct).ConfigureAwait(false);
             if (result.Changed)
+            {
+                if (_ingestion is not null)
+                    await _ingestion.RefreshWatchesAsync(ct).ConfigureAwait(false);
                 AnnounceCameraSetChanged();
+            }
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "OpenIPC NVR camera sync failed.");
-            return NvrCameraSyncResult.None;
+            return NvrCameraSyncResult.Failed(ex.Message);
         }
     }
 

@@ -158,6 +158,26 @@ public sealed class CameraDirectoryService : ICameraCredentialsProvider, Ssh.ISs
     }
 
     /// <summary>
+    /// Explicitly clears stored main credentials for a camera (both secret entries
+    /// and entity references), distinct from <see cref="UpdateAsync"/> where
+    /// <c>Credentials == null</c> preserves existing credentials.
+    /// </summary>
+    public async Task ClearCredentialsAsync(CameraId id, CancellationToken ct)
+    {
+        var existing = await _cameras.GetAsync(id, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Camera {id} not found");
+
+        await StoreCredentialsAsync(id, credentials: null, ct).ConfigureAwait(false);
+
+        if (existing.UsernameRef is not null || existing.PasswordRef is not null)
+        {
+            await _cameras.UpdateAsync(
+                existing with { UsernameRef = null, PasswordRef = null, UpdatedAt = DateTime.UtcNow },
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Updates only a camera's analytics config (Phase 15) — used by the AI
     /// control center / tile toggles without touching credentials or geometry.
     /// </summary>

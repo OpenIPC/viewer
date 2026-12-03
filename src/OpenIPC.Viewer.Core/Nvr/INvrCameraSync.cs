@@ -29,9 +29,14 @@ public sealed record NvrCameraSyncResult(
     int Updated,
     int Removed,
     int SkippedNoChannel,
-    int TotalActive)
+    int TotalActive,
+    string? Error = null)
 {
     public static NvrCameraSyncResult None { get; } = new(0, 0, 0, 0, 0);
+
+    public static NvrCameraSyncResult Failed(string error) => new(0, 0, 0, 0, 0, error);
+
+    public bool Succeeded => Error is null;
 
     public bool Changed => Added > 0 || Updated > 0 || Removed > 0;
 }
