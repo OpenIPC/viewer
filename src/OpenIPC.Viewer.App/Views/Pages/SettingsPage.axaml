@@ -1413,6 +1413,12 @@
               </Border>
             </StackPanel>
           </Grid>
+
+          <!-- OpenIPC NVR (Phase 25) -->
+          <StackPanel Spacing="16" IsVisible="{Binding HasNvr}">
+            <Border Height="1" Background="{StaticResource BorderSubtleBrush}" Margin="0,8" />
+            <views:NvrSettingsCard DataContext="{Binding Nvr}" />
+          </StackPanel>
         </StackPanel>
         <!-- Advanced -->
         <StackPanel IsVisible="{Binding IsAdvanced}" Spacing="16">

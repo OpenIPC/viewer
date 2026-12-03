@@ -51,6 +51,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     private OpenIPC.Viewer.Core.Snapshots.Snapshot? _lastSnapshot;
     private readonly IAnalyticsEngine _analytics;
     private readonly AnalyticsBootstrap _analyticsBootstrap;
+    private readonly OpenIPC.Viewer.Core.Nvr.INvrEventHub? _nvrEvents;
     private readonly ILogger<SingleCameraPageViewModel> _logger;
     private Camera _camera;
     private DispatcherTimer? _recTimer;
@@ -126,6 +127,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     [ObservableProperty] private IReadOnlyList<Detection> _detections = Array.Empty<Detection>();
 
     public bool AnalyticsEnabled => _camera.AnalyticsOrDefault.Enabled;
+
+    public bool IsNvrCamera => OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(_camera.OnvifProfileToken, out _);
+
+    public bool ShowDetectionBoxes => AnalyticsEnabled || IsNvrCamera;
 
     // Source frame aspect (width/height) so DetectionOverlay maps boxes into
     // the letterboxed video rect; 0 until telemetry → overlay uses full bounds.
@@ -309,9 +314,11 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         IAnalyticsEngine analytics,
         AnalyticsBootstrap analyticsBootstrap,
         UiModeGate uiMode,
-        ILogger<SingleCameraPageViewModel> logger)
+        ILogger<SingleCameraPageViewModel> logger,
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
     {
         Ui = uiMode;
+        _nvrEvents = nvrEvents;
         _camera = camera;
         _actionRepo = actionRepo;
         _actionRunner = actionRunner;
@@ -340,6 +347,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         _detectionsSub = _analytics.Results
             .Where(r => r.CameraId == _camera.Id)
             .Subscribe(r => Dispatcher.UIThread.Post(() => Detections = r.Detections));
+
+        if (_nvrEvents is not null && OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(_camera.OnvifProfileToken, out _))
+            _nvrEvents.DetectionsUpdated += OnNvrDetectionsUpdated;
 
         // Hydrate the shared monitor from the persisted prefs and reflect any
         // later change (incl. from another page) back into the speaker UI.
@@ -1767,6 +1777,17 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         Detections = Array.Empty<Detection>();
     }
 
+    private void OnNvrDetectionsUpdated(CameraId cameraId, IReadOnlyList<Detection> detections)
+    {
+        if (cameraId != _camera.Id || _disposed)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+                Detections = detections;
+        });
+    }
+
     [RelayCommand]
     private void Back() =>
         WeakReferenceMessenger.Default.Send(new GoBackToLibraryMessage());
@@ -1785,6 +1806,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         _telemetrySub?.Dispose();
         _audioPresenceSub?.Dispose();
         _detectionsSub?.Dispose();
+        if (_nvrEvents is not null)
+            _nvrEvents.DetectionsUpdated -= OnNvrDetectionsUpdated;
         DetachAnalyticsFallback();
         _recordings.StateChanged -= OnRecordingsStateChanged;
         _recordings.RecordingFailed -= OnRecordingFailed;

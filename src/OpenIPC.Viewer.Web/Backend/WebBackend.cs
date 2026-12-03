@@ -54,10 +54,20 @@ public static class WebBackend
         services.AddSingleton<CameraDirectoryService>();
         // Fan-out for live video: one shared ffmpeg session per (camera, mode).
         services.AddSingleton<LiveStreamHub>();
-        // ONVIF transport for the PTZ endpoints. The hand-rolled SOAP client is
-        // stateless (one short-lived HTTP call per operation), so a singleton is
-        // safe and matches the desktop registration in SharedComposition.
-        services.AddSingleton<IOnvifClient, SoapOnvifClient>();
+        // OpenIPC NVR REST client (Phase 25) — shares ISecretsStore with the host
+        // so PTZ on NVR-backed cameras routes through /api/v1/cameras/{id}/ptz/*.
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrClient(
+                new System.Net.Http.HttpClient { Timeout = System.TimeSpan.FromSeconds(15) },
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Platform.ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Nvr.NvrClient>>()));
+        // ONVIF transport for the PTZ endpoints. Wrapped by NvrRoutingOnvifClient
+        // to match SharedComposition so nvr:<uuid> tokens route to OpenIPC NVR.
+        services.AddSingleton<SoapOnvifClient>();
+        services.AddSingleton<IOnvifClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrRoutingOnvifClient(
+                sp.GetRequiredService<SoapOnvifClient>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Nvr.INvrClient>()));
         // Push-to-talk: ffmpeg can't do an ONVIF backchannel, so this opens its
         // own RTSP session per talker. Stateless between calls, like the ONVIF
         // client — the session lives for as long as the browser holds the key.

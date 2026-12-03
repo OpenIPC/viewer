@@ -30,6 +30,7 @@ public sealed class EventIngestionService : IAsyncDisposable
 
     private readonly object _gate = new();
     private readonly Dictionary<CameraId, OpenEventState> _open = new();
+    private readonly HashSet<CameraId> _watchedCameras = new();
     private readonly List<IDisposable> _subscriptions = new();
     private readonly List<IObserver<CameraEvent>> _observers = new();
     private CancellationTokenSource? _cts;
@@ -55,13 +56,39 @@ public sealed class EventIngestionService : IAsyncDisposable
         _started = true;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
+        await RefreshWatchesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Attaches motion/detection watchers for any cameras added after
+    /// <see cref="StartAsync"/> (e.g. imported from OpenIPC NVR or Cloud)
+    /// without restarting the app.
+    /// </summary>
+    public async Task RefreshWatchesAsync(CancellationToken ct)
+    {
+        CancellationToken watchToken;
+        lock (_gate)
+        {
+            if (!_started || _cts is null || _cts.IsCancellationRequested)
+                return;
+            watchToken = _cts.Token;
+        }
+
         var cameras = await _cameras.ListAsync(ct).ConfigureAwait(false);
         foreach (var camera in cameras)
         {
+            bool shouldWatch;
+            lock (_gate)
+            {
+                shouldWatch = _watchedCameras.Add(camera.Id);
+            }
+            if (!shouldWatch)
+                continue;
+
             foreach (var source in _sources)
             {
                 var observer = new TickObserver(this);
-                var sub = source.Watch(camera.Id, observer, _cts.Token);
+                var sub = source.Watch(camera.Id, observer, watchToken);
                 lock (_gate) _subscriptions.Add(sub);
             }
         }

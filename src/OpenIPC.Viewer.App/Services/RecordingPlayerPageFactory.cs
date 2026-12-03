@@ -20,6 +20,7 @@ public sealed class RecordingPlayerPageFactory
     private readonly UserSettingsService _userSettings;
     private readonly IDialogService _dialogs;
     private readonly OpenIPC.Viewer.Core.Platform.IShareService _share;
+    private readonly OpenIPC.Viewer.Core.Nvr.INvrClient? _nvr;
     private readonly ILoggerFactory _loggerFactory;
 
     public RecordingPlayerPageFactory(
@@ -33,7 +34,8 @@ public sealed class RecordingPlayerPageFactory
         UserSettingsService userSettings,
         IDialogService dialogs,
         OpenIPC.Viewer.Core.Platform.IShareService share,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        OpenIPC.Viewer.Core.Nvr.INvrClient? nvr = null)
     {
         _engine = engine;
         _probe = probe;
@@ -45,10 +47,12 @@ public sealed class RecordingPlayerPageFactory
         _userSettings = userSettings;
         _dialogs = dialogs;
         _share = share;
+        _nvr = nvr;
         _loggerFactory = loggerFactory;
     }
 
     public RecordingPlayerPageViewModel Create(Recording recording, string cameraName) =>
         new(recording, cameraName, _engine, _probe, _events, _recordings, _snapshots, _exporter, _audio, _userSettings, _dialogs, _share,
-            _loggerFactory.CreateLogger<RecordingPlayerPageViewModel>());
+            _loggerFactory.CreateLogger<RecordingPlayerPageViewModel>(),
+            _nvr);
 }

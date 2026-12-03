@@ -1,0 +1,156 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:OpenIPC.Viewer.App.ViewModels"
+             xmlns:svc="using:OpenIPC.Viewer.App.Services"
+             x:Class="OpenIPC.Viewer.App.Views.NvrSettingsCard"
+             x:DataType="vm:NvrSettingsViewModel">
+
+  <StackPanel Spacing="12">
+    <TextBlock Text="{Binding [Settings.Nvr.Title], Source={x:Static svc:Localizer.Instance}}"
+               FontSize="{StaticResource FontSizeMd}"
+               FontWeight="SemiBold"
+               Foreground="{StaticResource TextPrimaryBrush}" />
+
+    <TextBlock Text="{Binding [Settings.Nvr.Description], Source={x:Static svc:Localizer.Instance}}"
+               Foreground="{StaticResource TextSecondaryBrush}"
+               TextWrapping="Wrap" />
+
+    <!-- Disconnected: connect form -->
+    <Grid IsVisible="{Binding IsDisconnected}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MaxWidth="480" />
+      </Grid.ColumnDefinitions>
+      <Border Background="{StaticResource SurfaceElevatedBrush}"
+              BorderBrush="{StaticResource BorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="{StaticResource RadiusLg}"
+              Padding="20">
+        <StackPanel Spacing="12">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding [Settings.Nvr.ServerUrl], Source={x:Static svc:Localizer.Instance}}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBox Text="{Binding ServerUrl}"
+                     IsEnabled="{Binding CanAct}"
+                     PlaceholderText="http://192.168.1.10:8080" />
+          </StackPanel>
+
+          <Grid ColumnDefinitions="*,12,*">
+            <StackPanel Grid.Column="0" Spacing="4">
+              <TextBlock Text="{Binding [Settings.Nvr.Username], Source={x:Static svc:Localizer.Instance}}"
+                         FontSize="{StaticResource FontSizeSm}"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBox Text="{Binding Username}"
+                       IsEnabled="{Binding CanAct}"
+                       PlaceholderText="admin" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Spacing="4">
+              <TextBlock Text="{Binding [Settings.Nvr.Password], Source={x:Static svc:Localizer.Instance}}"
+                         FontSize="{StaticResource FontSizeSm}"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBox Text="{Binding Password}"
+                       IsEnabled="{Binding CanAct}"
+                       PasswordChar="•" />
+            </StackPanel>
+          </Grid>
+
+          <Button Classes="primary"
+                  HorizontalAlignment="Left"
+                  IsEnabled="{Binding CanAct}"
+                  Command="{Binding ConnectCommand}"
+                  Content="{Binding [Settings.Nvr.Connect], Source={x:Static svc:Localizer.Instance}}" />
+
+          <TextBlock Text="{Binding StatusText}"
+                     IsVisible="{Binding HasErrorStatus}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource DangerBrush}" />
+
+          <TextBlock Text="{Binding StatusText}"
+                     IsVisible="{Binding HasInfoStatus}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Connected: status + Sync / Disconnect -->
+    <Grid IsVisible="{Binding IsConnected}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MaxWidth="680" />
+      </Grid.ColumnDefinitions>
+      <Border Background="{StaticResource SurfaceElevatedBrush}"
+              BorderBrush="{StaticResource BorderSubtleBrush}"
+              BorderThickness="1"
+              CornerRadius="{StaticResource RadiusLg}"
+              Padding="20">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Border Width="40" Height="40" CornerRadius="20" VerticalAlignment="Top"
+                    Background="{StaticResource AccentTintBrush}">
+              <TextBlock Text="NVR"
+                         FontSize="{StaticResource FontSizeXs}"
+                         FontWeight="SemiBold"
+                         Foreground="{StaticResource AccentBrush}"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Border>
+
+            <StackPanel Grid.Column="1" Margin="12,0" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ConnectedHost}"
+                         FontFamily="{StaticResource FontMono}"
+                         FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis"
+                         Foreground="{StaticResource TextPrimaryBrush}" />
+              <WrapPanel ItemSpacing="6">
+                <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                         Fill="{StaticResource SuccessBrush}" />
+                <TextBlock FontSize="{StaticResource FontSizeSm}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Text="{Binding [Settings.Nvr.Connected], Source={x:Static svc:Localizer.Instance}}" />
+                <TextBlock FontSize="{StaticResource FontSizeSm}"
+                           Foreground="{StaticResource TextTertiaryBrush}"
+                           Text="·" />
+                <TextBlock FontSize="{StaticResource FontSizeSm}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           Text="{Binding ConnectedUser}" />
+              </WrapPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+              <Button Classes="outlined"
+                      IsEnabled="{Binding CanAct}"
+                      Command="{Binding SyncNowCommand}"
+                      Content="{Binding [Settings.Nvr.SyncNow], Source={x:Static svc:Localizer.Instance}}" />
+              <Button Classes="outlined"
+                      IsEnabled="{Binding CanAct}"
+                      Command="{Binding DisconnectCommand}"
+                      Foreground="{StaticResource TextSecondaryBrush}"
+                      Content="{Binding [Settings.Nvr.Disconnect], Source={x:Static svc:Localizer.Instance}}" />
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Text="{Binding StatusText}"
+                     IsVisible="{Binding HasErrorStatus}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource DangerBrush}" />
+
+          <TextBlock Text="{Binding StatusText}"
+                     IsVisible="{Binding HasInfoStatus}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource TextSecondaryBrush}" />
+
+          <TextBlock Text="{Binding WarningText}"
+                     IsVisible="{Binding HasWarning}"
+                     TextWrapping="Wrap"
+                     FontSize="{StaticResource FontSizeSm}"
+                     Foreground="{StaticResource WarningBrush}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </StackPanel>
+</UserControl>

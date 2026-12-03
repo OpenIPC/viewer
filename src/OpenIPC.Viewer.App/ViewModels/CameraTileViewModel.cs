@@ -36,6 +36,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     private readonly IReachabilityProbe _reachability;
     private readonly CameraStatusRegistry _statusRegistry;
     private readonly ISnapshotFrameSource _frameSource;
+    private readonly OpenIPC.Viewer.Core.Nvr.INvrEventHub? _nvrEvents;
     private readonly ILogger<CameraTileViewModel> _logger;
 
     // "Stills" mode: instead of a live RTSP session this tile shows a periodic
@@ -144,10 +145,12 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
 
     public bool AnalyticsEnabled => Camera.AnalyticsOrDefault.Enabled;
 
+    public bool IsNvrCamera => OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(Camera.OnvifProfileToken, out _);
+
     // Bottom-center counter badge, e.g. "person ×2, car ×1".
     public string DetectionCounter => AnalyticsMotionEventSource.Summarize(Detections);
 
-    public bool HasDetections => AnalyticsEnabled && Detections.Count > 0;
+    public bool HasDetections => (AnalyticsEnabled || IsNvrCamera) && Detections.Count > 0;
 
     public string Name => Camera.Name;
 
@@ -276,7 +279,8 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         ISnapshotFrameSource frameSource,
         bool stillsMode,
         int stillsIntervalSeconds,
-        ILogger<CameraTileViewModel> logger)
+        ILogger<CameraTileViewModel> logger,
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
     {
         Camera = camera;
         _coordinator = coordinator;
@@ -292,6 +296,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _frameSource = frameSource;
         _stillsMode = stillsMode;
         _stillsIntervalSeconds = stillsIntervalSeconds;
+        _nvrEvents = nvrEvents;
         _logger = logger;
 
         _coordinator.Invalidated += OnCoordinatorInvalidated;
@@ -302,6 +307,20 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _resultsSub = _analytics.Results
             .Where(r => r.CameraId == Camera.Id)
             .Subscribe(r => Dispatcher.UIThread.Post(() => Detections = r.Detections));
+
+        if (_nvrEvents is not null && IsNvrCamera)
+            _nvrEvents.DetectionsUpdated += OnNvrDetectionsUpdated;
+    }
+
+    private void OnNvrDetectionsUpdated(CameraId cameraId, IReadOnlyList<Detection> detections)
+    {
+        if (cameraId != Camera.Id || _disposed || _suspended)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && !_suspended)
+                Detections = detections;
+        });
     }
 
     // Set the stream quality before the first ActivateAsync. No-op once started
@@ -665,6 +684,8 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _stateSub?.Dispose();
         _telemetrySub?.Dispose();
         _resultsSub?.Dispose();
+        if (_nvrEvents is not null)
+            _nvrEvents.DetectionsUpdated -= OnNvrDetectionsUpdated;
         DetachAnalytics();
         if (Session is not null)
         {

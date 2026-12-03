@@ -91,7 +91,7 @@
            map onto the mainstream picture. Follows the digital zoom through
            ViewTransform so boxes stay glued to objects at constant stroke. -->
       <controls:DetectionOverlay Detections="{Binding Detections}"
-                                 ShowBoxes="{Binding AnalyticsEnabled}"
+                                 ShowBoxes="{Binding ShowDetectionBoxes}"
                                  SourceAspect="{Binding SourceAspect}"
                                  ViewTransform="{Binding #ZoomHost.ViewTransform}"
                                  IsHitTestVisible="False" />

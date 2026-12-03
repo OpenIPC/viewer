@@ -81,8 +81,15 @@ public static class SharedComposition
         services.AddSingleton<IImageEditor, OpenIPC.Viewer.Video.Imaging.SkiaImageEditor>();
         services.AddSingleton<ISnapshotService, SnapshotService>();
         // Cheap HTTP still grab (no decoder) — powers the grid "stills" mode and
-        // the timelapse archive.
-        services.AddSingleton<ISnapshotFrameSource, OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>();
+        // the timelapse archive. NvrSnapshotFrameSource intercepts OpenIPC NVR
+        // cameras and fetches /preview or /snapshot from the NVR instead.
+        services.AddSingleton<OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>();
+        services.AddSingleton<ISnapshotFrameSource>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrSnapshotFrameSource(
+                sp.GetRequiredService<OpenIPC.Viewer.Devices.Snapshots.HttpSnapshotFrameSource>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Nvr.INvrClient>(),
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Nvr.NvrSnapshotFrameSource>>()));
         // Timelapse (private): no-op fallback so the interface resolves on mobile;
         // the desktop head overrides with the ffmpeg-backed service.
         services.TryAddSingleton<OpenIPC.Viewer.Core.Timelapse.ITimelapseService,
@@ -115,11 +122,14 @@ public static class SharedComposition
         services.AddSingleton<IAudioBackchannelClient,
             OpenIPC.Viewer.Devices.Backchannel.RtspBackchannelClient>();
 
-        // ONVIF — hand-rolled SOAP over HttpClient/XDocument (trim-safe). Replaces
-        // the WCF OnvifCoreClient, whose XmlSerializer can't build under the
-        // Android linker ("XmlType reflection error" on DeviceEntity). Same
-        // IOnvifClient contract, so the swap is DI-only.
-        services.AddSingleton<IOnvifClient, SoapOnvifClient>();
+        // ONVIF — hand-rolled SOAP over HttpClient/XDocument (trim-safe). Wrapped
+        // by NvrRoutingOnvifClient so PTZ on OpenIPC NVR cameras routes through
+        // the NVR REST API without direct LAN access to the camera.
+        services.AddSingleton<SoapOnvifClient>();
+        services.AddSingleton<IOnvifClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrRoutingOnvifClient(
+                sp.GetRequiredService<SoapOnvifClient>(),
+                sp.GetRequiredService<OpenIPC.Viewer.Core.Nvr.INvrClient>()));
         services.AddSingleton<OnvifProbeService>();
         services.AddSingleton<IDiscoveryService, WsDiscoveryService>();
         // Discovery v2: aggregate sources behind one pipeline. ONVIF wraps the
@@ -220,6 +230,18 @@ public static class SharedComposition
                     Localizer.Instance["Streq.CloudCameraNameFormat"], tag)));
         services.AddSingleton<CloudCameraSyncService>();
 
+        // OpenIPC NVR (Phase 25): typed REST client over /api/v1 and background camera sync.
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrClient>(sp =>
+            new OpenIPC.Viewer.Infrastructure.Nvr.NvrClient(
+                new System.Net.Http.HttpClient { Timeout = System.TimeSpan.FromSeconds(15) },
+                sp.GetRequiredService<ISecretsStore>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OpenIPC.Viewer.Infrastructure.Nvr.NvrClient>>()));
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrCameraSync,
+            OpenIPC.Viewer.Infrastructure.Nvr.NvrCameraSync>();
+        services.AddSingleton<NvrCameraSyncService>();
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrEventHub,
+            OpenIPC.Viewer.Infrastructure.Nvr.NvrEventHub>();
+
         // Cloud alerts on a phone that is not running the app: the platform's push pipe (Android:
         // a UnifiedPush distributor, registered by the head; elsewhere none) and keeping the cloud's
         // notification service told where this install's pushes go.
@@ -290,6 +312,8 @@ public static class SharedComposition
         services.AddSingleton<IMotionEventSource>(sp => sp.GetRequiredService<ManualMotionEventSource>());
         // AI detections feed the same ingestion path as motion (Phase 15.7).
         services.AddSingleton<IMotionEventSource, AnalyticsMotionEventSource>();
+        // OpenIPC NVR SSE detections/audio feed the same ingestion path (Phase 25).
+        services.AddSingleton<IMotionEventSource, OpenIPC.Viewer.Core.Nvr.NvrMotionEventSource>();
         services.AddSingleton<EventIngestionService>();
 
         // Notifications (Phase 19.3). Native sink per head (TryAdd Null fallback);
@@ -401,6 +425,7 @@ public static class SharedComposition
         services.AddSingleton<EventsPageViewModel>();
         services.AddSingleton<AnalyticsPageViewModel>();
         services.AddSingleton<NotificationSettingsViewModel>();
+        services.AddSingleton<NvrSettingsViewModel>();
         services.AddSingleton<SettingsPageViewModel>();
         services.AddSingleton<MorePageViewModel>();
 
