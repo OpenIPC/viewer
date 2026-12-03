@@ -226,14 +226,16 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
         WarningText = string.Empty;
         try
         {
-            var removed = await _sync.RemoveImportedAsync(CancellationToken.None).ConfigureAwait(false);
-
+            // Clear connection secrets first so no periodic sync can re-import cameras
+            // while RemoveImportedAsync waits on the sync gate and cleans up.
             await _secrets.RemoveAsync(NvrSecretKeys.ServerUrl, CancellationToken.None).ConfigureAwait(false);
             await _secrets.RemoveAsync(NvrSecretKeys.Username, CancellationToken.None).ConfigureAwait(false);
             await _secrets.RemoveAsync(NvrSecretKeys.Password, CancellationToken.None).ConfigureAwait(false);
             await _secrets.RemoveAsync(NvrSecretKeys.Token, CancellationToken.None).ConfigureAwait(false);
             await _secrets.RemoveAsync(NvrSecretKeys.TokenExpiresAt, CancellationToken.None).ConfigureAwait(false);
             _events?.Restart();
+
+            var removed = await _sync.RemoveImportedAsync(CancellationToken.None).ConfigureAwait(false);
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -244,6 +246,15 @@ public sealed partial class NvrSettingsViewModel : ObservableObject
                 StatusText = removed > 0
                     ? string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Nvr.Status.DisconnectedRemoved"], removed)
                     : Localizer.Instance["Settings.Nvr.Status.Disconnected"];
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "OpenIPC NVR disconnect failed.");
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsError = true;
+                StatusText = ex.Message;
             });
         }
         finally

@@ -25,6 +25,7 @@ public sealed class NvrEventHub : INvrEventHub, IDisposable
     private static readonly TimeSpan OverlayTtl = TimeSpan.FromMilliseconds(2500);
     private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MapRefreshCooldown = TimeSpan.FromSeconds(30);
 
     private readonly INvrClient _nvr;
     private readonly ICameraRepository _cameras;
@@ -36,8 +37,10 @@ public sealed class NvrEventHub : INvrEventHub, IDisposable
     private CancellationTokenSource? _runCts;
     private bool _disposed;
 
-    // nvrCameraId -> local CameraId cache
+    // nvrCameraId -> local CameraId cache + refresh cooldown to avoid DB/secrets
+    // thrashing when SSE events arrive for unmapped NVR cameras.
     private readonly ConcurrentDictionary<string, CameraId> _cameraMap = new(StringComparer.Ordinal);
+    private long _lastMapRefreshTicks;
     // Per-camera overlay clear timers (cancel previous timer whenever a new box arrives)
     private readonly ConcurrentDictionary<CameraId, CancellationTokenSource> _clearTimers = new();
 
@@ -86,6 +89,7 @@ public sealed class NvrEventHub : INvrEventHub, IDisposable
         previous?.Dispose();
         ClearAllOverlays();
         _cameraMap.Clear();
+        Interlocked.Exchange(ref _lastMapRefreshTicks, 0);
         _ = RunLoopAsync(nextToken);
     }
 
@@ -284,12 +288,18 @@ public sealed class NvrEventHub : INvrEventHub, IDisposable
         if (_cameraMap.TryGetValue(nvrCameraId, out var cached))
             return cached;
 
+        var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
+        var lastTicks = Interlocked.Read(ref _lastMapRefreshTicks);
+        if (lastTicks > 0 && nowTicks - lastTicks < MapRefreshCooldown.Ticks)
+            return null;
+
         await RefreshCameraMapAsync(ct).ConfigureAwait(false);
         return _cameraMap.TryGetValue(nvrCameraId, out var refreshed) ? refreshed : null;
     }
 
     private async Task RefreshCameraMapAsync(CancellationToken ct)
     {
+        Interlocked.Exchange(ref _lastMapRefreshTicks, DateTimeOffset.UtcNow.UtcTicks);
         var all = await _cameras.GetAllAsync(ct).ConfigureAwait(false);
         var next = new Dictionary<string, CameraId>(StringComparer.Ordinal);
         foreach (var cam in all)

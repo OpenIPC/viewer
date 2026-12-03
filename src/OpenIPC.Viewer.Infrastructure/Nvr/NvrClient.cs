@@ -140,7 +140,7 @@ public sealed class NvrClient : INvrClient
     public async Task<NvrClientStream?> GetClientStreamAsync(string nvrCameraId, CancellationToken ct)
     {
         var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/client-stream";
-        using var resp = await SendAuthedRawAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
+        using var resp = await SendAuthedRawAsync(_ => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
         if (resp.StatusCode == HttpStatusCode.Conflict)
             return null;
 
@@ -163,9 +163,12 @@ public sealed class NvrClient : INvrClient
 
     public async Task<byte[]> GetSnapshotAsync(string nvrCameraId, CancellationToken ct)
     {
-        var (_, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
-        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/snapshot?jwt={Uri.EscapeDataString(token)}";
-        using var resp = await SendAuthedRawAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
+        var escapedId = Uri.EscapeDataString(nvrCameraId);
+        // /snapshot is mounted outside the JWT header middleware on OpenIPC NVR (for <img> tags),
+        // so pass the current token in the query string inside the factory — 401 retries get the fresh token.
+        using var resp = await SendAuthedRawAsync(
+            token => new HttpRequestMessage(HttpMethod.Get, $"/api/v1/cameras/{escapedId}/snapshot?jwt={Uri.EscapeDataString(token)}"),
+            ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
             throw BuildException(resp.StatusCode, await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
@@ -174,9 +177,10 @@ public sealed class NvrClient : INvrClient
     public async Task<byte[]> GetPreviewAsync(string nvrCameraId, int width, CancellationToken ct)
     {
         var clamped = Math.Clamp(width, 160, 640);
-        var (_, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
-        var path = $"/api/v1/cameras/{Uri.EscapeDataString(nvrCameraId)}/preview?jwt={Uri.EscapeDataString(token)}&w={clamped}";
-        using var resp = await SendAuthedRawAsync(() => new HttpRequestMessage(HttpMethod.Get, path), ct).ConfigureAwait(false);
+        var escapedId = Uri.EscapeDataString(nvrCameraId);
+        using var resp = await SendAuthedRawAsync(
+            token => new HttpRequestMessage(HttpMethod.Get, $"/api/v1/cameras/{escapedId}/preview?jwt={Uri.EscapeDataString(token)}&w={clamped}"),
+            ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
             throw BuildException(resp.StatusCode, await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
@@ -376,7 +380,7 @@ public sealed class NvrClient : INvrClient
 
     private async Task<string> SendAuthedStringAsync(HttpMethod method, string relativePath, string? jsonBody, CancellationToken ct)
     {
-        using var resp = await SendAuthedRawAsync(() =>
+        using var resp = await SendAuthedRawAsync(_ =>
         {
             var req = new HttpRequestMessage(method, relativePath);
             if (jsonBody is not null)
@@ -390,7 +394,7 @@ public sealed class NvrClient : INvrClient
         return body;
     }
 
-    private async Task<HttpResponseMessage> SendAuthedRawAsync(Func<HttpRequestMessage> factory, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAuthedRawAsync(Func<string, HttpRequestMessage> factory, CancellationToken ct)
     {
         var (baseUrl, token) = await GetConfigAndTokenAsync(forceRefresh: false, ct).ConfigureAwait(false);
         var resp = await SendOnceAsync(baseUrl, token, factory, ct).ConfigureAwait(false);
@@ -404,9 +408,9 @@ public sealed class NvrClient : INvrClient
     }
 
     private async Task<HttpResponseMessage> SendOnceAsync(
-        string baseUrl, string token, Func<HttpRequestMessage> factory, CancellationToken ct)
+        string baseUrl, string token, Func<string, HttpRequestMessage> factory, CancellationToken ct)
     {
-        using var req = factory();
+        using var req = factory(token);
         var rel = req.RequestUri?.OriginalString ?? string.Empty;
         req.RequestUri = new Uri(baseUrl + rel, UriKind.Absolute);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
