@@ -241,6 +241,8 @@ public static class SharedComposition
         services.AddSingleton<NvrCameraSyncService>();
         services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrEventHub,
             OpenIPC.Viewer.Infrastructure.Nvr.NvrEventHub>();
+        services.AddSingleton<OpenIPC.Viewer.Core.Nvr.INvrDiscovery,
+            OpenIPC.Viewer.Devices.Discovery.MdnsNvrDiscovery>();
 
         // Cloud alerts on a phone that is not running the app: the platform's push pipe (Android:
         // a UnifiedPush distributor, registered by the head; elsewhere none) and keeping the cloud's

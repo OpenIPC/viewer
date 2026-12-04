@@ -117,22 +117,105 @@ public sealed class NvrClient : INvrClient
         return new NvrLoginResult(dto.Token, dto.ExpiresAt, user);
     }
 
+    public async Task ValidateTokenAsync(string baseUrl, string token, CancellationToken ct)
+    {
+        var normalized = NormalizeBaseUrl(baseUrl);
+        if (normalized.Length == 0 || string.IsNullOrWhiteSpace(token))
+            throw new NvrNotConfiguredException();
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{normalized}/api/v1/cameras");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            throw BuildException(resp.StatusCode, body);
+        }
+    }
+
+    public async Task<NvrApiKey?> CreateApiKeyAsync(string baseUrl, string bearerToken, string name, int days, CancellationToken ct)
+    {
+        var normalized = NormalizeBaseUrl(baseUrl);
+        if (normalized.Length == 0 || string.IsNullOrWhiteSpace(bearerToken))
+            throw new NvrNotConfiguredException();
+
+        var payload = JsonSerializer.Serialize(new CreateApiKeyRequestDto(name, days));
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{normalized}/api/v1/users/me/api-keys")
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json")
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken.Trim());
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden or HttpStatusCode.MethodNotAllowed)
+            return null;
+
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw BuildException(resp.StatusCode, body);
+
+        var dto = JsonSerializer.Deserialize<CreateApiKeyResponseDto>(body, JsonOptions);
+        if (dto is null || string.IsNullOrWhiteSpace(dto.Token))
+            return null;
+
+        return new NvrApiKey(
+            Id: dto.Id ?? string.Empty,
+            Name: string.IsNullOrWhiteSpace(dto.Name) ? name : dto.Name!,
+            Prefix: dto.Prefix ?? string.Empty,
+            Token: dto.Token!);
+    }
+
+    public async Task RevokeApiKeyAsync(string keyId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(keyId))
+            return;
+
+        try
+        {
+            var path = $"/api/v1/users/me/api-keys/{Uri.EscapeDataString(keyId)}";
+            using var resp = await SendAuthedRawAsync(_ => new HttpRequestMessage(HttpMethod.Delete, path), ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode
+                && resp.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+            {
+                _logger.LogDebug("OpenIPC NVR API key revocation returned HTTP {StatusCode}.", (int)resp.StatusCode);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "OpenIPC NVR API key revocation failed (best-effort).");
+        }
+    }
+
     public async Task<IReadOnlyList<NvrCamera>> GetCamerasAsync(CancellationToken ct)
     {
-        var body = await SendAuthedStringAsync(HttpMethod.Get, "/api/v1/cameras", jsonBody: null, ct).ConfigureAwait(false);
+        var body = await SendAuthedStringAsync(HttpMethod.Get, "/api/v1/cameras?streams=1", jsonBody: null, ct).ConfigureAwait(false);
         var items = JsonSerializer.Deserialize<List<CameraDto>>(body, JsonOptions) ?? new List<CameraDto>();
         var result = new List<NvrCamera>(items.Count);
         foreach (var c in items)
         {
             if (string.IsNullOrWhiteSpace(c.Id))
                 continue;
+
+            NvrCameraStream? stream = null;
+            if (c.Stream is { } s && !string.IsNullOrWhiteSpace(s.MainUrl))
+            {
+                stream = new NvrCameraStream(
+                    Port: s.Port > 0 ? s.Port : 9784,
+                    Channel: s.Channel,
+                    Username: s.Username,
+                    Password: s.Password,
+                    MainUrl: s.MainUrl!,
+                    SubUrl: string.IsNullOrWhiteSpace(s.SubUrl) ? null : s.SubUrl);
+            }
+
             result.Add(new NvrCamera(
                 Id: c.Id!,
                 Name: string.IsNullOrWhiteSpace(c.Name) ? (c.Ip ?? c.Id!) : c.Name!.Trim(),
                 Ip: c.Ip,
                 Firmware: c.Firmware,
                 Status: c.Status,
-                HasPtz: c.Ptz));
+                HasPtz: c.Ptz,
+                Stream: stream));
         }
         return result;
     }
@@ -423,6 +506,10 @@ public sealed class NvrClient : INvrClient
         if (baseUrl.Length == 0)
             throw new NvrNotConfiguredException();
 
+        var apiKey = await _secrets.GetAsync(NvrSecretKeys.ApiKey, ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(apiKey) && !forceRefresh)
+            return (baseUrl, apiKey!.Trim());
+
         if (!forceRefresh)
         {
             var cached = await TryReadValidTokenAsync(ct).ConfigureAwait(false);
@@ -433,6 +520,10 @@ public sealed class NvrClient : INvrClient
         await _authGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            apiKey = await _secrets.GetAsync(NvrSecretKeys.ApiKey, ct).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(apiKey) && !forceRefresh)
+                return (baseUrl, apiKey!.Trim());
+
             if (!forceRefresh)
             {
                 var cached = await TryReadValidTokenAsync(ct).ConfigureAwait(false);
@@ -443,7 +534,11 @@ public sealed class NvrClient : INvrClient
             var username = await _secrets.GetAsync(NvrSecretKeys.Username, ct).ConfigureAwait(false);
             var password = await _secrets.GetAsync(NvrSecretKeys.Password, ct).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(username) || password is null)
+            {
+                if (!string.IsNullOrWhiteSpace(apiKey))
+                    throw new NvrException(401, "OpenIPC NVR API key was rejected (revoked or expired).");
                 throw new NvrNotConfiguredException();
+            }
 
             var login = await LoginAsync(baseUrl, username, password, ct).ConfigureAwait(false);
             await _secrets.SetAsync(NvrSecretKeys.Token, login.Token, ct).ConfigureAwait(false);
@@ -531,6 +626,28 @@ public sealed class NvrClient : INvrClient
         [JsonPropertyName("role")] public string? Role { get; set; }
     }
 
+    private sealed record CreateApiKeyRequestDto(
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("days")] int Days);
+
+    private sealed class CreateApiKeyResponseDto
+    {
+        [JsonPropertyName("id")] public string? Id { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("prefix")] public string? Prefix { get; set; }
+        [JsonPropertyName("token")] public string? Token { get; set; }
+    }
+
+    private sealed class CameraStreamDto
+    {
+        [JsonPropertyName("port")] public int Port { get; set; }
+        [JsonPropertyName("channel")] public int Channel { get; set; }
+        [JsonPropertyName("username")] public string? Username { get; set; }
+        [JsonPropertyName("password")] public string? Password { get; set; }
+        [JsonPropertyName("main_url")] public string? MainUrl { get; set; }
+        [JsonPropertyName("sub_url")] public string? SubUrl { get; set; }
+    }
+
     private sealed class CameraDto
     {
         [JsonPropertyName("id")] public string? Id { get; set; }
@@ -539,6 +656,7 @@ public sealed class NvrClient : INvrClient
         [JsonPropertyName("firmware")] public string? Firmware { get; set; }
         [JsonPropertyName("status")] public string? Status { get; set; }
         [JsonPropertyName("ptz")] public bool Ptz { get; set; }
+        [JsonPropertyName("stream")] public CameraStreamDto? Stream { get; set; }
     }
 
     private sealed class ClientStreamDto

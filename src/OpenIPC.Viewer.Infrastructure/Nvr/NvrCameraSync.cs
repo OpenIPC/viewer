@@ -47,8 +47,9 @@ public sealed class NvrCameraSync : INvrCameraSync
         {
             var serverUrl = NvrClient.NormalizeBaseUrl(
                 await _secrets.GetAsync(NvrSecretKeys.ServerUrl, ct).ConfigureAwait(false) ?? string.Empty);
+            var apiKey = await _secrets.GetAsync(NvrSecretKeys.ApiKey, ct).ConfigureAwait(false);
             var username = await _secrets.GetAsync(NvrSecretKeys.Username, ct).ConfigureAwait(false);
-            if (serverUrl.Length == 0 || string.IsNullOrWhiteSpace(username))
+            if (serverUrl.Length == 0 || (string.IsNullOrWhiteSpace(apiKey) && string.IsNullOrWhiteSpace(username)))
                 return NvrCameraSyncResult.None;
 
             IReadOnlyList<NvrCamera> remoteCameras;
@@ -63,26 +64,59 @@ public sealed class NvrCameraSync : INvrCameraSync
             }
 
             var fallbackHost = TryExtractHost(serverUrl);
-            var playable = new Dictionary<string, (NvrCamera Camera, NvrClientStream Stream)>(StringComparer.Ordinal);
+            var playable = new Dictionary<string, (NvrCamera Camera, ResolvedStream Stream)>(StringComparer.Ordinal);
             var confirmedNoChannel = new HashSet<string>(StringComparer.Ordinal);
             var transientErrors = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var cam in remoteCameras)
+            // Newer OpenIPC NVR servers return inline `stream` objects when queried with ?streams=1.
+            // If at least one camera carries `stream`, the server supports it and any camera without
+            // `stream` genuinely has no external RTSP channel (zero per-camera requests).
+            // Otherwise fall back to per-camera /client-stream for older servers.
+            var hasInlineStreams = remoteCameras.Any(c => c.Stream is not null);
+            if (hasInlineStreams)
             {
-                try
+                foreach (var cam in remoteCameras)
                 {
-                    var stream = await _nvr.GetClientStreamAsync(cam.Id, ct).ConfigureAwait(false);
-                    if (stream is null)
+                    if (cam.Stream is null)
                     {
                         confirmedNoChannel.Add(cam.Id);
                         continue;
                     }
-                    playable[cam.Id] = (cam, stream);
+
+                    var resolved = TryResolveInlineStream(cam.Stream, fallbackHost);
+                    if (resolved is null)
+                    {
+                        confirmedNoChannel.Add(cam.Id);
+                        continue;
+                    }
+                    playable[cam.Id] = (cam, resolved);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+            }
+            else
+            {
+                foreach (var cam in remoteCameras)
                 {
-                    transientErrors.Add(cam.Id);
-                    _logger.LogWarning(ex, "OpenIPC NVR client-stream failed for camera {CameraId} ({Name}).", cam.Id, cam.Name);
+                    try
+                    {
+                        var stream = await _nvr.GetClientStreamAsync(cam.Id, ct).ConfigureAwait(false);
+                        if (stream is null)
+                        {
+                            confirmedNoChannel.Add(cam.Id);
+                            continue;
+                        }
+                        var resolved = TryResolveClientStream(stream, fallbackHost);
+                        if (resolved is null)
+                        {
+                            confirmedNoChannel.Add(cam.Id);
+                            continue;
+                        }
+                        playable[cam.Id] = (cam, resolved);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        transientErrors.Add(cam.Id);
+                        _logger.LogWarning(ex, "OpenIPC NVR client-stream failed for camera {CameraId} ({Name}).", cam.Id, cam.Name);
+                    }
                 }
             }
             var skippedNoChannel = confirmedNoChannel.Count;
@@ -96,26 +130,14 @@ public sealed class NvrCameraSync : INvrCameraSync
             var updated = 0;
             foreach (var (nvrCam, stream) in playable.Values)
             {
-                var host = ResolveStreamHost(stream.ServerIp, fallbackHost);
-                if (host.Length == 0)
-                    continue;
-
-                var mainUri = BuildRtspUri(host, stream.Port, stream.MainPath);
-                var subUri = string.IsNullOrWhiteSpace(stream.SubPath)
-                    ? null
-                    : BuildRtspUri(host, stream.Port, stream.SubPath!);
-                var creds = !string.IsNullOrWhiteSpace(stream.Username)
-                    ? new CameraCredentials(stream.Username!, stream.Password ?? string.Empty)
-                    : null;
-
                 if (!localByNvrId.TryGetValue(nvrCam.Id, out var existing))
                 {
-                    await ImportAsync(nvrCam, host, mainUri, subUri, creds, ct).ConfigureAwait(false);
+                    await ImportAsync(nvrCam, stream.Host, stream.MainUri, stream.SubUri, stream.Credentials, ct).ConfigureAwait(false);
                     added++;
                 }
                 else if (existing.Imported)
                 {
-                    if (await SyncExistingAsync(existing.Camera, nvrCam, host, mainUri, subUri, creds, ct).ConfigureAwait(false))
+                    if (await SyncExistingAsync(existing.Camera, nvrCam, stream.Host, stream.MainUri, stream.SubUri, stream.Credentials, ct).ConfigureAwait(false))
                         updated++;
                 }
             }
@@ -335,6 +357,49 @@ public sealed class NvrCameraSync : INvrCameraSync
         return list;
     }
 
+    private static ResolvedStream? TryResolveInlineStream(NvrCameraStream stream, string fallbackHost)
+    {
+        if (!Uri.TryCreate(stream.MainUrl, UriKind.Absolute, out var mainRaw))
+            return null;
+
+        var host = ResolveStreamHost(mainRaw.Host, fallbackHost);
+        if (host.Length == 0)
+            return null;
+
+        var port = mainRaw.Port > 0 ? mainRaw.Port : (stream.Port > 0 ? stream.Port : 9784);
+        var mainUri = BuildRtspUri(host, port, mainRaw.PathAndQuery);
+
+        Uri? subUri = null;
+        if (!string.IsNullOrWhiteSpace(stream.SubUrl) && Uri.TryCreate(stream.SubUrl, UriKind.Absolute, out var subRaw))
+        {
+            var subPort = subRaw.Port > 0 ? subRaw.Port : port;
+            subUri = BuildRtspUri(host, subPort, subRaw.PathAndQuery);
+        }
+
+        var creds = !string.IsNullOrWhiteSpace(stream.Username)
+            ? new CameraCredentials(stream.Username!, stream.Password ?? string.Empty)
+            : null;
+
+        return new ResolvedStream(host, mainUri, subUri, creds);
+    }
+
+    private static ResolvedStream? TryResolveClientStream(NvrClientStream stream, string fallbackHost)
+    {
+        var host = ResolveStreamHost(stream.ServerIp, fallbackHost);
+        if (host.Length == 0)
+            return null;
+
+        var mainUri = BuildRtspUri(host, stream.Port, stream.MainPath);
+        var subUri = string.IsNullOrWhiteSpace(stream.SubPath)
+            ? null
+            : BuildRtspUri(host, stream.Port, stream.SubPath!);
+        var creds = !string.IsNullOrWhiteSpace(stream.Username)
+            ? new CameraCredentials(stream.Username!, stream.Password ?? string.Empty)
+            : null;
+
+        return new ResolvedStream(host, mainUri, subUri, creds);
+    }
+
     private static string ResolveStreamHost(string? serverIp, string fallbackHost)
     {
         var ip = (serverIp ?? string.Empty).Trim();
@@ -356,6 +421,8 @@ public sealed class NvrCameraSync : INvrCameraSync
         var normalizedPath = path.StartsWith('/') ? path : "/" + path;
         return new Uri($"rtsp://{host}:{port}{normalizedPath}", UriKind.Absolute);
     }
+
+    private sealed record ResolvedStream(string Host, Uri MainUri, Uri? SubUri, CameraCredentials? Credentials);
 
     private sealed record LocalBinding(Camera Camera, string NvrCameraId, bool Imported);
 }

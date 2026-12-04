@@ -15,6 +15,24 @@ public sealed record NvrLoginResult(
     long ExpiresAtUnixSeconds,
     NvrUser? User);
 
+/// <summary>Revocable API key minted by <c>POST /api/v1/users/me/api-keys</c>.</summary>
+public sealed record NvrApiKey(
+    string Id,
+    string Name,
+    string Prefix,
+    string Token);
+
+/// <summary>
+/// Inline external RTSP stream info returned by <c>GET /api/v1/cameras?streams=1</c>.
+/// </summary>
+public sealed record NvrCameraStream(
+    int Port,
+    int Channel,
+    string? Username,
+    string? Password,
+    string MainUrl,
+    string? SubUrl);
+
 /// <summary>Camera entry returned by <c>GET /api/v1/cameras</c>.</summary>
 public sealed record NvrCamera(
     string Id,
@@ -22,7 +40,16 @@ public sealed record NvrCamera(
     string? Ip,
     string? Firmware,
     string? Status,
-    bool HasPtz);
+    bool HasPtz,
+    NvrCameraStream? Stream = null);
+
+/// <summary>OpenIPC NVR server discovered on the local network via mDNS (<c>_nvr._tcp</c>).</summary>
+public sealed record DiscoveredNvrServer(
+    string Name,
+    string BaseUrl,
+    string Host,
+    int Port,
+    bool AuthRequired);
 
 /// <summary>
 /// External proxied RTSP connection parameters returned by

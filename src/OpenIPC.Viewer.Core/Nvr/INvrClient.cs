@@ -15,7 +15,25 @@ public interface INvrClient
     /// <summary>Authenticates against <c>POST /api/v1/auth/login</c> without modifying stored secrets.</summary>
     Task<NvrLoginResult> LoginAsync(string baseUrl, string username, string password, CancellationToken ct);
 
-    /// <summary>Lists cameras visible to the signed-in NVR user (<c>GET /api/v1/cameras</c>).</summary>
+    /// <summary>
+    /// Validates a bearer token (API key <c>nvr_...</c> or JWT) against <c>GET /api/v1/cameras</c>
+    /// without modifying stored secrets. Throws <see cref="NvrException"/> on HTTP error.
+    /// </summary>
+    Task ValidateTokenAsync(string baseUrl, string token, CancellationToken ct);
+
+    /// <summary>
+    /// Mints a revocable API key via <c>POST /api/v1/users/me/api-keys</c> using the given bearer token.
+    /// Returns <see langword="null"/> if the server does not support API keys (404) or denies creation (403).
+    /// </summary>
+    Task<NvrApiKey?> CreateApiKeyAsync(string baseUrl, string bearerToken, string name, int days, CancellationToken ct);
+
+    /// <summary>
+    /// Revokes a previously minted API key via <c>DELETE /api/v1/users/me/api-keys/{keyId}</c>.
+    /// Best-effort: ignores 404 when the key was already revoked or the server is older.
+    /// </summary>
+    Task RevokeApiKeyAsync(string keyId, CancellationToken ct);
+
+    /// <summary>Lists cameras visible to the signed-in NVR user (<c>GET /api/v1/cameras?streams=1</c>).</summary>
     Task<IReadOnlyList<NvrCamera>> GetCamerasAsync(CancellationToken ct);
 
     /// <summary>
