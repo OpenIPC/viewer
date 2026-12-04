@@ -12,8 +12,14 @@ public static class NvrSecretKeys
     /// <summary>Username used for <c>POST /api/v1/auth/login</c>.</summary>
     public const string Username = "nvr:username";
 
-    /// <summary>Password used to refresh the 24-hour JWT when it expires.</summary>
+    /// <summary>Password used to refresh the 24-hour JWT when it expires (fallback for servers without API keys).</summary>
     public const string Password = "nvr:password";
+
+    /// <summary>Revocable API key (<c>nvr_...</c>) used as a long-lived Bearer token.</summary>
+    public const string ApiKey = "nvr:apiKey";
+
+    /// <summary>Server-side ID of an auto-minted API key so Disconnect can revoke it cleanly.</summary>
+    public const string ApiKeyId = "nvr:apiKeyId";
 
     /// <summary>Cached JWT bearer token from <c>POST /api/v1/auth/login</c>.</summary>
     public const string Token = "nvr:token";

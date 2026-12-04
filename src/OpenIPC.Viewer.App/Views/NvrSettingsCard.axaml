@@ -1,8 +1,10 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:OpenIPC.Viewer.App.ViewModels"
+             xmlns:nvr="using:OpenIPC.Viewer.Core.Nvr"
              xmlns:svc="using:OpenIPC.Viewer.App.Services"
              x:Class="OpenIPC.Viewer.App.Views.NvrSettingsCard"
+             x:Name="Root"
              x:DataType="vm:NvrSettingsViewModel">
 
   <StackPanel Spacing="12">
@@ -30,12 +32,72 @@
             <TextBlock Text="{Binding [Settings.Nvr.ServerUrl], Source={x:Static svc:Localizer.Instance}}"
                        FontSize="{StaticResource FontSizeSm}"
                        Foreground="{StaticResource TextSecondaryBrush}" />
-            <TextBox Text="{Binding ServerUrl}"
-                     IsEnabled="{Binding CanAct}"
-                     PlaceholderText="http://192.168.1.10:8080" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Grid.Column="0"
+                       Text="{Binding ServerUrl}"
+                       IsEnabled="{Binding CanAct}"
+                       PlaceholderText="http://192.168.1.10:8080" />
+              <Button Grid.Column="1"
+                      Classes="outlined"
+                      IsVisible="{Binding CanDiscover}"
+                      IsEnabled="{Binding CanAct}"
+                      Command="{Binding ScanServersCommand}"
+                      Content="{Binding ScanButtonLabel}" />
+            </Grid>
           </StackPanel>
 
-          <Grid ColumnDefinitions="*,12,*">
+          <!-- mDNS discovered servers -->
+          <StackPanel Spacing="6" IsVisible="{Binding HasDiscoveredServers}">
+            <TextBlock Text="{Binding [Settings.Nvr.FoundServers], Source={x:Static svc:Localizer.Instance}}"
+                       FontSize="{StaticResource FontSizeXs}"
+                       Foreground="{StaticResource TextTertiaryBrush}" />
+            <ItemsControl ItemsSource="{Binding DiscoveredServers}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel ItemSpacing="6" LineSpacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="nvr:DiscoveredNvrServer">
+                  <Button Classes="outlined"
+                          Padding="10,4"
+                          Command="{Binding #Root.((vm:NvrSettingsViewModel)DataContext).SelectDiscoveredServerCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="{Binding Name}"
+                                 FontSize="{StaticResource FontSizeSm}"
+                                 FontWeight="SemiBold"
+                                 Foreground="{StaticResource TextPrimaryBrush}" />
+                      <TextBlock Text="{Binding BaseUrl}"
+                                 FontFamily="{StaticResource FontMono}"
+                                 FontSize="{StaticResource FontSizeXs}"
+                                 VerticalAlignment="Center"
+                                 Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <!-- Auth mode selector -->
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <RadioButton GroupName="NvrAuthMode"
+                         IsChecked="{Binding UsePasswordAuth, Mode=OneWay}"
+                         IsEnabled="{Binding CanAct}"
+                         Command="{Binding SetAuthModeCommand}"
+                         CommandParameter="password"
+                         Content="{Binding [Settings.Nvr.AuthModePassword], Source={x:Static svc:Localizer.Instance}}" />
+            <RadioButton GroupName="NvrAuthMode"
+                         IsChecked="{Binding UseApiKeyAuth, Mode=OneWay}"
+                         IsEnabled="{Binding CanAct}"
+                         Command="{Binding SetAuthModeCommand}"
+                         CommandParameter="apikey"
+                         Content="{Binding [Settings.Nvr.AuthModeApiKey], Source={x:Static svc:Localizer.Instance}}" />
+          </StackPanel>
+
+          <!-- Username + password -->
+          <Grid ColumnDefinitions="*,12,*" IsVisible="{Binding UsePasswordAuth}">
             <StackPanel Grid.Column="0" Spacing="4">
               <TextBlock Text="{Binding [Settings.Nvr.Username], Source={x:Static svc:Localizer.Instance}}"
                          FontSize="{StaticResource FontSizeSm}"
@@ -54,6 +116,17 @@
                        PasswordChar="•" />
             </StackPanel>
           </Grid>
+
+          <!-- API key -->
+          <StackPanel Spacing="4" IsVisible="{Binding UseApiKeyAuth}">
+            <TextBlock Text="{Binding [Settings.Nvr.ApiKey], Source={x:Static svc:Localizer.Instance}}"
+                       FontSize="{StaticResource FontSizeSm}"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBox Text="{Binding ApiKey}"
+                     IsEnabled="{Binding CanAct}"
+                     PasswordChar="•"
+                     PlaceholderText="nvr_..." />
+          </StackPanel>
 
           <Button Classes="primary"
                   HorizontalAlignment="Left"

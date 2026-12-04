@@ -119,8 +119,9 @@ public sealed class NvrEventHub : INvrEventHub, IDisposable
             try
             {
                 var url = await _secrets.GetAsync(NvrSecretKeys.ServerUrl, ct).ConfigureAwait(false);
+                var apiKey = await _secrets.GetAsync(NvrSecretKeys.ApiKey, ct).ConfigureAwait(false);
                 var user = await _secrets.GetAsync(NvrSecretKeys.Username, ct).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(user))
+                if (string.IsNullOrWhiteSpace(url) || (string.IsNullOrWhiteSpace(apiKey) && string.IsNullOrWhiteSpace(user)))
                 {
                     // Not configured — stay idle until Restart() is called after Connect.
                     return;
