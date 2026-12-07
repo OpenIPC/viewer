@@ -46,6 +46,9 @@ internal static class Composition
         // capture. Capture needs the RECORD_AUDIO runtime permission (manifest).
         services.AddSingleton<IAudioOutput, Platform.AndroidAudioOutput>();
         services.AddSingleton<IAudioInput, Platform.AndroidAudioInput>();
+        // Keep screen awake (24/7 monitoring) — WindowManagerFlags.KeepScreenOn.
+        services.AddSingleton<Platform.AndroidScreenWakeLock>();
+        services.AddSingleton<IScreenWakeLock>(sp => sp.GetRequiredService<Platform.AndroidScreenWakeLock>());
         // Notifications (Phase 19.3) — NotificationManager channel.
         services.AddSingleton<OpenIPC.Viewer.Core.Notifications.INotificationService>(
             _ => new Platform.AndroidNotificationService(context));
@@ -69,6 +72,7 @@ internal static class Composition
         var provider = services.BuildServiceProvider(validateScopes: true);
         HookUserSettingsToLogLevel(provider, levelSwitch);
         _ = provider.GetRequiredService<LiveStreamSettingsBridge>();
+        _ = provider.GetRequiredService<ScreenWakeLockBridge>();
         provider.GetRequiredService<OpenIPC.Viewer.Core.Notifications.NotificationCoordinator>().Start();
         return provider;
     }

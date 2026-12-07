@@ -187,12 +187,34 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         // dropped cameras come back (or excess ones go away) without a relaunch.
         _userSettings.Changed += async (_, _) =>
         {
-            // Our own active-layout persistence raises Changed too — skip the
-            // refresh then (the switch already refreshed).
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(KeepScreenAwake)));
+            // Our own active-layout / keep-awake persistence raises Changed too —
+            // skip the refresh then (no tile rebuild needed).
             if (_suppressSettingsRefresh) return;
             try { await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => RefreshTilesAsync(CancellationToken.None)); }
             catch (Exception ex) { _logger.LogWarning(ex, "Grid refresh after settings change failed"); }
         };
+    }
+
+    // Keep screen awake (24/7 monitoring): persisted in UserSettings and bridged
+    // to IScreenWakeLock by ScreenWakeLockBridge.
+    public bool KeepScreenAwake
+    {
+        get => _userSettings.Current.KeepScreenAwake;
+        set
+        {
+            if (value == _userSettings.Current.KeepScreenAwake) return;
+            _ = PersistKeepScreenAwakeAsync(value);
+            OnPropertyChanged();
+        }
+    }
+
+    private async Task PersistKeepScreenAwakeAsync(bool value)
+    {
+        _suppressSettingsRefresh = true;
+        try { await _userSettings.UpdateAsync(s => s with { KeepScreenAwake = value }).ConfigureAwait(true); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Failed to persist KeepScreenAwake"); }
+        finally { _suppressSettingsRefresh = false; }
     }
 
     // Health Center (Slice D): probe-based overview of every camera's status.

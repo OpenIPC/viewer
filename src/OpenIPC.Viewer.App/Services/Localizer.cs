@@ -261,6 +261,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Theme.Light"] = "Light",
         ["Theme.Dark"] = "Dark",
         ["Settings.Appearance.ShowSplash"] = "Show animated splash screen on launch",
+        ["Settings.Appearance.KeepScreenAwake"] = "Keep screen awake (prevent auto-lock)",
         ["Settings.Appearance.StartPage"] = "Start page",
         ["Settings.Appearance.StartupLayout"] = "Layout at startup",
         ["Settings.Appearance.StartupLayout.LastUsed"] = "Last used",
@@ -929,6 +930,7 @@ public sealed class Localizer : INotifyPropertyChanged
 
         ["Grid.EmptySlot"] = "no camera",
         ["Grid.Tooltip.Fullscreen"] = "Fullscreen grid (F11) — Esc to exit",
+        ["Grid.Tooltip.KeepAwake"] = "Keep screen awake (prevent auto-lock)",
         ["Grid.Tooltip.Stills"] = "Stills mode — periodic snapshots instead of live video",
         ["Grid.Tooltip.Live"] = "Live video from every camera",
         ["Grid.Tooltip.StillsInterval"] = "How often snapshots refresh",
@@ -1297,6 +1299,7 @@ public sealed class Localizer : INotifyPropertyChanged
         ["Theme.Light"] = "Светлая",
         ["Theme.Dark"] = "Тёмная",
         ["Settings.Appearance.ShowSplash"] = "Показывать анимированную заставку при запуске",
+        ["Settings.Appearance.KeepScreenAwake"] = "Не выключать экран (запретить автоблокировку)",
         ["Settings.Appearance.StartPage"] = "Стартовая страница",
         ["Settings.Appearance.StartupLayout"] = "Раскладка при запуске",
         ["Settings.Appearance.StartupLayout.LastUsed"] = "Последняя открытая",
@@ -1964,6 +1967,7 @@ public sealed class Localizer : INotifyPropertyChanged
 
         ["Grid.EmptySlot"] = "нет камеры",
         ["Grid.Tooltip.Fullscreen"] = "Сетка на весь экран (F11) — Esc для выхода",
+        ["Grid.Tooltip.KeepAwake"] = "Не выключать экран (запретить автоблокировку)",
         ["Grid.Tooltip.Stills"] = "Режим кадров — периодические снимки вместо живого видео",
         ["Grid.Tooltip.Live"] = "Живое видео со всех камер",
         ["Grid.Tooltip.StillsInterval"] = "Как часто обновлять кадры",

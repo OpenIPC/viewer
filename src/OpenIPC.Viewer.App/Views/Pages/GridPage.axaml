@@ -14,6 +14,9 @@
     <Style Selector="Grid.compact TextBlock.wide-only">
       <Setter Property="IsVisible" Value="False" />
     </Style>
+    <Style Selector="ToggleButton.keep-awake:checked Path.lucide">
+      <Setter Property="Stroke" Value="White" />
+    </Style>
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" b:Adaptive.CompactBelow="700">
@@ -98,6 +101,15 @@
                   ToolTip.Tip="{Binding [Health.Tooltip], Source={x:Static svc:Localizer.Instance}}">
             <Path Classes="lucide" Data="{StaticResource IconActivity}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
           </Button>
+          <!-- Keep screen awake (24/7 monitoring — prevents OS display sleep / auto-lock). -->
+          <ToggleButton Classes="keep-awake"
+                        IsChecked="{Binding KeepScreenAwake, Mode=TwoWay}"
+                        Padding="10,6" CornerRadius="6"
+                        Background="{StaticResource Bg2Brush}"
+                        BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        ToolTip.Tip="{Binding [Grid.Tooltip.KeepAwake], Source={x:Static svc:Localizer.Instance}}">
+            <Path Classes="lucide" Data="{StaticResource IconSun}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
+          </ToggleButton>
           <!-- Fullscreen / kiosk: full-bleed grid for a guard station (Phase 20). -->
           <Button Click="OnFullscreenClick"
                   Padding="10,6" CornerRadius="6"

@@ -28,6 +28,9 @@
     <Style Selector="Button.ptz-home">
       <Setter Property="Background" Value="#4DFFFFFF" />
     </Style>
+    <Style Selector="ToggleButton.keep-awake:checked Path.lucide">
+      <Setter Property="Stroke" Value="White" />
+    </Style>
   </UserControl.Styles>
 
   <!-- PageScroll: Disabled by default so on desktop/wide the Grid fills the
@@ -72,6 +75,16 @@
                      VerticalAlignment="Center" />
         </StackPanel>
       </StackPanel>
+      <ToggleButton Grid.Column="2"
+                    Classes="keep-awake"
+                    IsChecked="{Binding KeepScreenAwake, Mode=TwoWay}"
+                    VerticalAlignment="Center"
+                    Padding="10,6" CornerRadius="6"
+                    Background="{StaticResource Bg2Brush}"
+                    BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                    ToolTip.Tip="{Binding [Grid.Tooltip.KeepAwake], Source={x:Static svc:Localizer.Instance}}">
+        <Path Classes="lucide" Data="{StaticResource IconSun}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
+      </ToggleButton>
     </Grid>
 
     <!-- Video + overlays. ClipToBounds keeps zoomed frames inside this row.

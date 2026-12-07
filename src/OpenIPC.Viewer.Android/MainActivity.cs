@@ -51,6 +51,10 @@ public sealed class MainActivity : AvaloniaMainActivity
         // Android TV: text fields open the keyboard on OK instead of on D-pad focus.
         Platform.TvSoftKeyboard.Install(this);
 
+        // Attach the activity window so KeepScreenOn applies immediately if enabled.
+        (OpenIPC.Viewer.App.App.Services?.GetService(typeof(Platform.AndroidScreenWakeLock)) as Platform.AndroidScreenWakeLock)
+            ?.Attach(this);
+
         // Pairing names the session after the device; "localhost" is what the machine name is here.
         OpenIPC.Viewer.App.Services.StreqSignIn.DeviceName =
             $"{Build.Manufacturer} {Build.Model}".Trim();
@@ -95,6 +99,8 @@ public sealed class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        (OpenIPC.Viewer.App.App.Services?.GetService(typeof(Platform.AndroidScreenWakeLock)) as Platform.AndroidScreenWakeLock)
+            ?.Attach(this);
         OpenIPC.Viewer.App.Services.LayoutRefresh.Request();
     }
 
@@ -104,6 +110,8 @@ public sealed class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
+        (OpenIPC.Viewer.App.App.Services?.GetService(typeof(Platform.AndroidScreenWakeLock)) as Platform.AndroidScreenWakeLock)
+            ?.Detach(this);
         Platform.TvSoftKeyboard.Uninstall(this);
         base.OnDestroy();
     }

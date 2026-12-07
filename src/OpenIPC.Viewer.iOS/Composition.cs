@@ -49,10 +49,11 @@ internal static class Composition
         // Capture needs NSMicrophoneUsageDescription + a granted record permission.
         services.AddSingleton<IAudioOutput, Platform.IosAudioOutput>();
         services.AddSingleton<IAudioInput, Platform.IosAudioInput>();
+        services.AddSingleton<IScreenWakeLock, Platform.IosScreenWakeLock>();
 
         // Recording — in-process libavformat. iOS won't let surveillance apps
         // run 24/7 in background, so recording is foreground-only (Phase 10
-        // §10.6). Idle-timer-disabled lifecycle hook is a follow-up.
+        // §10.6). Foreground keep-awake is handled by IosScreenWakeLock.
         services.AddSingleton<IRecorder, LibavformatRecorder>();
 
         // Clip export (Phase 16.5) — in-process libavformat (no subprocess on iOS).
@@ -64,6 +65,7 @@ internal static class Composition
         var provider = services.BuildServiceProvider(validateScopes: true);
         HookUserSettingsToLogLevel(provider, levelSwitch);
         _ = provider.GetRequiredService<LiveStreamSettingsBridge>();
+        _ = provider.GetRequiredService<ScreenWakeLockBridge>();
         provider.GetRequiredService<OpenIPC.Viewer.Core.Notifications.NotificationCoordinator>().Start();
         return provider;
     }
