@@ -65,6 +65,8 @@
   <StreamGeometry x:Key="IconChevronLeft">M15,18 L9,12 L15,6</StreamGeometry>
   <!-- IconMaximize — enter fullscreen / kiosk (Phase 20). -->
   <StreamGeometry x:Key="IconMaximize">M8,3 H5 a2,2 0 0 0 -2,2 V8 M21,8 V5 a2,2 0 0 0 -2,-2 h-3 M3,16 v3 a2,2 0 0 0 2,2 h3 M16,21 h3 a2,2 0 0 0 2,-2 v-3</StreamGeometry>
+  <!-- IconSun — keep screen awake / prevent auto-lock (24/7 monitoring). -->
+  <StreamGeometry x:Key="IconSun">M12,8 A4,4 0 1 0 12,16 A4,4 0 1 0 12,8 Z M12,2 V4 M12,20 V22 M4.93,4.93 L6.34,6.34 M17.66,17.66 L19.07,19.07 M2,12 H4 M20,12 H22 M6.34,17.66 L4.93,19.07 M19.07,4.93 L17.66,6.34</StreamGeometry>
   <!-- IconPlay / IconPause — transport for the recordings player (Phase 16). -->
   <StreamGeometry x:Key="IconPlay">M6,3 L20,12 L6,21 Z</StreamGeometry>
   <StreamGeometry x:Key="IconPause">M6,4 H10 V20 H6 Z M14,4 H18 V20 H14 Z</StreamGeometry>

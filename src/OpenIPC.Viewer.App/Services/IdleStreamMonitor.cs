@@ -75,6 +75,17 @@ public sealed class IdleStreamMonitor
     {
         _timer.Stop();
         if (_minimized) return;
+        // Keep-screen-awake means 24/7 uninterrupted display — never auto-pause
+        // streams while it is active, and resume immediately if already parked.
+        if (_settings.Current.KeepScreenAwake)
+        {
+            if (_suspended)
+            {
+                _suspended = false;
+                WeakReferenceMessenger.Default.Send(new WindowRestoredMessage());
+            }
+            return;
+        }
         var minutes = _settings.Current.IdleStreamTimeoutMinutes;
         if (minutes <= 0) return;
         _timer.Interval = TimeSpan.FromMinutes(minutes);

@@ -73,6 +73,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
     [ObservableProperty] private NetworkInterfaceOption? _selectedNetworkInterface;
     [ObservableProperty] private string _language = "system";
     [ObservableProperty] private bool _showSplash = true;
+    [ObservableProperty] private bool _keepScreenAwake;
     [ObservableProperty] private bool _cloudCameraSyncEnabled;
     [ObservableProperty] private bool _closeToTray;
     [ObservableProperty] private bool _singleInstance;
@@ -512,6 +513,19 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             try { AdvancedMode = _settings.Current.AdvancedMode == true; }
             finally { _suppressSave = false; }
         };
+        // KeepScreenAwake can also be toggled from the Live grid / camera toolbar;
+        // mirror it here so the checkbox stays current and Persist() won't overwrite it.
+        _settings.Changed += (_, _) =>
+        {
+            var awake = _settings.Current.KeepScreenAwake;
+            if (awake == KeepScreenAwake) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _suppressSave = true;
+                try { KeepScreenAwake = awake; }
+                finally { _suppressSave = false; }
+            });
+        };
         _ = LoadActionsAsync();
         // Streq creds are async (secrets store) — hydrate after the sync Load.
         _ = LoadStreqAsync();
@@ -846,6 +860,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             Theme = s.Theme;
             AccentColor = s.AccentColor;
             ShowSplash = s.ShowSplash;
+            KeepScreenAwake = s.KeepScreenAwake;
             CloudCameraSyncEnabled = s.CloudCameraSyncEnabled;
             CloseToTray = s.CloseToTray;
             SingleInstance = s.SingleInstance;
@@ -931,6 +946,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         await LoadStreqCamerasAsync().ConfigureAwait(true);
     }
     partial void OnCloseToTrayChanged(bool value) => Persist();
+    partial void OnKeepScreenAwakeChanged(bool value) => Persist();
     partial void OnSingleInstanceChanged(bool value) => Persist();
     partial void OnCheckForUpdatesChanged(bool value) => Persist();
     partial void OnStartPageChanged(StartPageOption? value) => Persist();
@@ -974,6 +990,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             Theme = Theme,
             AccentColor = AccentColor,
             ShowSplash = ShowSplash,
+            KeepScreenAwake = KeepScreenAwake,
             CloudCameraSyncEnabled = CloudCameraSyncEnabled,
             CloseToTray = CloseToTray,
             SingleInstance = SingleInstance,

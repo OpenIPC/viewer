@@ -410,12 +410,24 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     partial void OnTelemetryChanged(SessionTelemetry? value)
         => OnPropertyChanged(nameof(ShowTelemetryBadges));
 
+    public bool KeepScreenAwake
+    {
+        get => _userSettings.Current.KeepScreenAwake;
+        set
+        {
+            if (value == _userSettings.Current.KeepScreenAwake) return;
+            _ = _userSettings.UpdateAsync(s => s with { KeepScreenAwake = value });
+            OnPropertyChanged();
+        }
+    }
+
     private void OnUserSettingsChanged(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
         {
             OnPropertyChanged(nameof(ShowTelemetryBadges));
             OnPropertyChanged(nameof(IsRawConfigEditorEnabled));
+            OnPropertyChanged(nameof(KeepScreenAwake));
         });
     }
 

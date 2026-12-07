@@ -461,6 +461,10 @@
                     Content="{Binding [Settings.Appearance.ShowSplash], Source={x:Static svc:Localizer.Instance}}"
                     Foreground="{StaticResource TextPrimaryBrush}" />
 
+          <CheckBox IsChecked="{Binding KeepScreenAwake}"
+                    Content="{Binding [Settings.Appearance.KeepScreenAwake], Source={x:Static svc:Localizer.Instance}}"
+                    Foreground="{StaticResource TextPrimaryBrush}" />
+
           <!-- Desktop only: mobile has no tray. -->
           <CheckBox IsChecked="{Binding CloseToTray}"
                     IsVisible="{Binding IsDesktopPlatform}"

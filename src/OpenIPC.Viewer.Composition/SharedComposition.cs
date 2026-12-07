@@ -383,10 +383,12 @@ public static class SharedComposition
         services.AddSingleton<OpenIPC.Viewer.Core.Settings.IUserSettingsAccessor>(
             sp => sp.GetRequiredService<UserSettingsService>());
 
-        // Cross-cuts: subscribes UserSettings → LiveStreamCoordinator. Platform
-        // hosts must eagerly resolve it once so its ctor runs and the event
-        // subscription is wired up (singletons are lazy by default).
+        // Cross-cuts: subscribes UserSettings → LiveStreamCoordinator / IScreenWakeLock.
+        // Platform hosts must eagerly resolve them once so their ctors run and the
+        // event subscriptions are wired up (singletons are lazy by default).
         services.AddSingleton<LiveStreamSettingsBridge>();
+        services.TryAddSingleton<IScreenWakeLock, NullScreenWakeLock>();
+        services.AddSingleton<ScreenWakeLockBridge>();
 
         // Network config auto-sync (Phase 20): mirrors cameras+layouts from a
         // shared file at startup. Run from StartupViewModel and Settings.

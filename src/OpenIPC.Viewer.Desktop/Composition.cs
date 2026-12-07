@@ -96,9 +96,10 @@ internal static class Composition
 
         var provider = services.BuildServiceProvider(validateScopes: true);
         HookUserSettingsToLogLevel(provider, levelSwitch);
-        // Eager resolve: the bridge subscribes in its ctor, so without this it
-        // would never wire up (singletons are lazy).
+        // Eager resolve: the bridges subscribe in their ctors, so without this
+        // they would never wire up (singletons are lazy).
         _ = provider.GetRequiredService<LiveStreamSettingsBridge>();
+        _ = provider.GetRequiredService<ScreenWakeLockBridge>();
         provider.GetRequiredService<OpenIPC.Viewer.Core.Notifications.NotificationCoordinator>().Start();
         return provider;
     }
@@ -150,6 +151,12 @@ internal static class Composition
             services.AddSingleton<IAudioOutput, Audio.WasapiAudioOutput>();
             // Talk/backchannel (Phase 17.6) — native WASAPI mic capture.
             services.AddSingleton<IAudioInput, Audio.WasapiAudioInput>();
+            services.AddSingleton<IScreenWakeLock>(sp =>
+            {
+                if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+                return new Platform.WindowsScreenWakeLock(
+                    sp.GetRequiredService<ILogger<Platform.WindowsScreenWakeLock>>());
+            });
         }
         else if (OperatingSystem.IsLinux())
         {
@@ -165,6 +172,12 @@ internal static class Composition
             // Audio listen + talk (Phase 17) — ALSA playback + mic capture.
             services.AddSingleton<IAudioOutput, Audio.AlsaAudioOutput>();
             services.AddSingleton<IAudioInput, Audio.AlsaAudioInput>();
+            services.AddSingleton<IScreenWakeLock>(sp =>
+            {
+                if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+                return new Platform.LinuxScreenWakeLock(
+                    sp.GetRequiredService<ILogger<Platform.LinuxScreenWakeLock>>());
+            });
         }
         else if (OperatingSystem.IsMacOS())
         {
@@ -178,6 +191,12 @@ internal static class Composition
             // Audio listen + talk (Phase 17) — CoreAudio playback + mic capture.
             services.AddSingleton<IAudioOutput, Audio.CoreAudioOutput>();
             services.AddSingleton<IAudioInput, Audio.CoreAudioInput>();
+            services.AddSingleton<IScreenWakeLock>(sp =>
+            {
+                if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
+                return new Platform.MacOsScreenWakeLock(
+                    sp.GetRequiredService<ILogger<Platform.MacOsScreenWakeLock>>());
+            });
         }
         else
         {

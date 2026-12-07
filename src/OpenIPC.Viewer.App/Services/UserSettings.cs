@@ -154,7 +154,10 @@ public sealed record UserSettings(
     // once a day after. SkippedUpdateVersion is a release the user dismissed with "Skip" —
     // the banner stays quiet until a newer one comes out; a manual check still shows it.
     bool CheckForUpdates = true,
-    string SkippedUpdateVersion = "")
+    string SkippedUpdateVersion = "",
+    // Keep screen awake (24/7 monitoring / kiosk): asks the OS not to dim or
+    // auto-lock the display while the app is open, and pauses IdleStreamMonitor.
+    bool KeepScreenAwake = false)
 {
     public static UserSettings Default => new();
 }
