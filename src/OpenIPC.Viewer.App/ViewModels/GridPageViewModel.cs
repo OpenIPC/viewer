@@ -23,6 +23,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     IBackNavigable,
     IRecipient<WindowMinimizedMessage>,
     IRecipient<WindowRestoredMessage>,
+    IRecipient<AppResumedMessage>,
     IRecipient<CloseTileMessage>,
     IRecipient<ConfigImportedMessage>,
     IAsyncDisposable
@@ -180,6 +181,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
 
         WeakReferenceMessenger.Default.Register<WindowMinimizedMessage>(this);
         WeakReferenceMessenger.Default.Register<WindowRestoredMessage>(this);
+        WeakReferenceMessenger.Default.Register<AppResumedMessage>(this);
         WeakReferenceMessenger.Default.Register<CloseTileMessage>(this);
         WeakReferenceMessenger.Default.Register<ConfigImportedMessage>(this);
 
@@ -916,6 +918,17 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         {
             // Grace elapsed and sessions were released — rebuild the grid.
             await LoadAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+    }
+
+    public void Receive(AppResumedMessage message)
+    {
+        if (!_userSettings.Current.AutoReconnectOnResume)
+            return;
+        foreach (var tile in Tiles)
+        {
+            if (!tile.StillsMode)
+                _ = tile.RestartAsync();
         }
     }
 

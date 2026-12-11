@@ -93,6 +93,17 @@ public sealed class MainActivity : AvaloniaMainActivity
             OpenIPC.Viewer.App.Services.CloudAlertInbox.Offer(alert);
     }
 
+    private bool _wasStopped;
+
+    // Screen lock (power button) or switching away stops the activity; OnResume
+    // uses this flag to distinguish a real resume from initial launch or a brief
+    // system dialog overlay (permission prompt, share sheet).
+    protected override void OnStop()
+    {
+        _wasStopped = true;
+        base.OnStop();
+    }
+
     // Returning from the background has come back with the page drawn on top of itself — controls
     // stacked in one corner, whole rows missing. The tree is intact, only its arranged positions are
     // stale, and nothing left in it is dirty enough for Avalonia to redo the pass on its own.
@@ -102,6 +113,11 @@ public sealed class MainActivity : AvaloniaMainActivity
         (OpenIPC.Viewer.App.App.Services?.GetService(typeof(Platform.AndroidScreenWakeLock)) as Platform.AndroidScreenWakeLock)
             ?.Attach(this);
         OpenIPC.Viewer.App.Services.LayoutRefresh.Request();
+        if (_wasStopped)
+        {
+            _wasStopped = false;
+            OpenIPC.Viewer.App.Services.AppLifecycle.NotifyResumed();
+        }
     }
 
     // System Back is not handled here: Avalonia raises TopLevel.BackRequested,

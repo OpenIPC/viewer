@@ -12,6 +12,8 @@ namespace OpenIPC.Viewer.iOS;
 [Register("AppDelegate")]
 public sealed partial class AppDelegate : AvaloniaAppDelegate<App.App>
 {
+    private NSObject? _foregroundObserver;
+
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         // Same composition order as Desktop/Program.Main and Android's
@@ -27,6 +29,10 @@ public sealed partial class AppDelegate : AvaloniaAppDelegate<App.App>
         services.GetRequiredService<EventIngestionService>()
             .StartAsync(CancellationToken.None)
             .GetAwaiter().GetResult();
+
+        _foregroundObserver ??= NSNotificationCenter.DefaultCenter.AddObserver(
+            UIApplication.WillEnterForegroundNotification,
+            _ => OpenIPC.Viewer.App.Services.AppLifecycle.NotifyResumed());
 
         return base.CustomizeAppBuilder(builder).WithInterFont();
     }

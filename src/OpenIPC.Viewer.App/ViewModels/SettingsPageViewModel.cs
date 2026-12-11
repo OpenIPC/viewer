@@ -74,6 +74,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
     [ObservableProperty] private string _language = "system";
     [ObservableProperty] private bool _showSplash = true;
     [ObservableProperty] private bool _keepScreenAwake;
+    [ObservableProperty] private bool _autoReconnectOnResume = true;
     [ObservableProperty] private bool _cloudCameraSyncEnabled;
     [ObservableProperty] private bool _closeToTray;
     [ObservableProperty] private bool _singleInstance;
@@ -861,6 +862,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             AccentColor = s.AccentColor;
             ShowSplash = s.ShowSplash;
             KeepScreenAwake = s.KeepScreenAwake;
+            AutoReconnectOnResume = s.AutoReconnectOnResume;
             CloudCameraSyncEnabled = s.CloudCameraSyncEnabled;
             CloseToTray = s.CloseToTray;
             SingleInstance = s.SingleInstance;
@@ -947,6 +949,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
     }
     partial void OnCloseToTrayChanged(bool value) => Persist();
     partial void OnKeepScreenAwakeChanged(bool value) => Persist();
+    partial void OnAutoReconnectOnResumeChanged(bool value) => Persist();
     partial void OnSingleInstanceChanged(bool value) => Persist();
     partial void OnCheckForUpdatesChanged(bool value) => Persist();
     partial void OnStartPageChanged(StartPageOption? value) => Persist();
@@ -991,6 +994,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             AccentColor = AccentColor,
             ShowSplash = ShowSplash,
             KeepScreenAwake = KeepScreenAwake,
+            AutoReconnectOnResume = AutoReconnectOnResume,
             CloudCameraSyncEnabled = CloudCameraSyncEnabled,
             CloseToTray = CloseToTray,
             SingleInstance = SingleInstance,

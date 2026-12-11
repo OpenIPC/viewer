@@ -72,6 +72,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     private IDisposable? _telemetrySub;
     private IDisposable? _resultsSub;
     private bool _started;
+    private bool _retrying;
     private bool _disposed;
     private bool _suspended;
 
@@ -439,8 +440,10 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         try
         {
             var session = _coordinator.Acquire(Camera.Id, _quality, options);
-            _stateSub = session.StateChanged.Subscribe(s =>
+            _stateSub = session.StateChanged.Subscribe(s => Dispatcher.UIThread.Post(() =>
             {
+                if (_disposed || (Session is not null && !ReferenceEquals(Session, session)))
+                    return;
                 State = s;
                 if (s == SessionState.Failed)
                 {
@@ -450,8 +453,10 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
                 else
                 {
                     PortReachable = null; // stale once we're no longer failed
+                    if (s is SessionState.Playing or SessionState.Connecting or SessionState.Reconnecting)
+                        ErrorMessage = null;
                 }
-            });
+            }));
             _telemetrySub = session.Telemetry.Subscribe(t => Telemetry = t);
             Session = session;
 
@@ -574,24 +579,36 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
-    // Retry button on the error cell. Mirrors OnCoordinatorInvalidated: drop the
-    // dead session, reset state, and re-run the full Activate path.
+    // Retry button on the error cell (and resume-after-unlock). Mirrors
+    // OnCoordinatorInvalidated: drop the dead session, reset state, and re-run
+    // the full Activate path.
+    public Task RestartAsync() => RetryAsync();
+
     [RelayCommand]
     private async Task RetryAsync()
     {
-        if (_disposed) return;
-        ErrorMessage = null;
-        _stateSub?.Dispose();
-        _telemetrySub?.Dispose();
-        DetachAnalytics();
-        if (Session is not null)
+        if (_disposed || _retrying || StillsMode) return;
+        _retrying = true;
+        try
         {
-            Session = null;
-            await _coordinator.ReleaseAsync(Camera.Id, _quality).ConfigureAwait(true);
+            ErrorMessage = null;
+            _stateSub?.Dispose();
+            _telemetrySub?.Dispose();
+            DetachAnalytics();
+            if (Session is not null)
+            {
+                Session = null;
+                await _coordinator.ReleaseAsync(Camera.Id, _quality).ConfigureAwait(true);
+            }
+            State = SessionState.Idle;
+            _started = false;
+            if (!_disposed)
+                await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
         }
-        State = SessionState.Idle;
-        _started = false;
-        await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
+        finally
+        {
+            _retrying = false;
+        }
     }
 
     // Close button on the error cell — drops this tile from the grid for the

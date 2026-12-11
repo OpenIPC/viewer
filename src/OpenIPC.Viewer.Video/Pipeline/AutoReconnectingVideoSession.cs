@@ -172,9 +172,12 @@ internal sealed class AutoReconnectingVideoSession : IVideoSession
                     _watching = false;
                     _connecting = false;
                 }
-                SetState(s);
                 if (s is SessionState.Failed or SessionState.Idle)
+                {
                     failed.TrySetResult(inner.LastError);
+                    return;
+                }
+                SetState(s);
             });
 
             try
@@ -305,7 +308,10 @@ internal sealed class AutoReconnectingVideoSession : IVideoSession
         lock (_stateLock)
         {
             _state = newState;
-            if (error is not null) _lastError = error;
+            if (newState == SessionState.Playing)
+                _lastError = null;
+            else if (error is not null)
+                _lastError = error;
         }
         _stateChanged.OnNext(newState);
     }
