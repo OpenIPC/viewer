@@ -1,19 +1,20 @@
 using System;
+using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.Extensions.Logging;
+using OpenIPC.Viewer.App.Messages;
 using OpenIPC.Viewer.Core.Video;
 
 namespace OpenIPC.Viewer.App.Services;
 
-// Watches UserSettingsService.Changed; when RtspTransport differs from the
-// last value we saw, asks the LiveStreamCoordinator to drop every cached
-// session (which raises Invalidated, picked up by tiles / single-camera VM
-// to restart with the new transport). Registered as a singleton — platform
-// hosts must eagerly resolve it once at startup so the subscription wires up.
+// Watches UserSettingsService.Changed and AppResumedMessage; when RtspTransport
+// flips or the app returns from background/screen-lock (with
+// AutoReconnectOnResume enabled), asks LiveStreamCoordinator to drop every
+// cached session atomically (raising Invalidated so all owners re-acquire the
+// fresh generation together). Registered as a singleton — platform hosts must
+// eagerly resolve it once at startup so the subscriptions wire up.
 //
 // Kept here in App (not Core) because UserSettingsService lives in App.
-// Other future invalidation triggers (cache size, decoder swap) can join this
-// class without growing the coordinator's surface.
-public sealed class LiveStreamSettingsBridge
+public sealed class LiveStreamSettingsBridge : IRecipient<AppResumedMessage>
 {
     private readonly UserSettingsService _settings;
     private readonly LiveStreamCoordinator _coordinator;
@@ -37,6 +38,16 @@ public sealed class LiveStreamSettingsBridge
         // overlap. Hardware is the user's concern — this just removes the software cap.
         _coordinator.MaxConcurrentSessions = CoordinatorCap(_lastGridSessions);
         settings.Changed += OnChanged;
+        WeakReferenceMessenger.Default.Register<AppResumedMessage>(this);
+    }
+
+    public async void Receive(AppResumedMessage message)
+    {
+        if (!_settings.Current.AutoReconnectOnResume)
+            return;
+        _logger.LogInformation("App resumed from background; invalidating cached live sessions");
+        try { await _coordinator.InvalidateAllAsync().ConfigureAwait(false); }
+        catch (Exception ex) { _logger.LogWarning(ex, "InvalidateAllAsync on resume failed"); }
     }
 
     // At least the legacy 16 so we never regress; otherwise the grid ceiling plus

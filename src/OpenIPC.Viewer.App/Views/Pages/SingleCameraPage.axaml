@@ -317,13 +317,13 @@
                      FontSize="{StaticResource FontSizeLg}"
                      FontWeight="SemiBold"
                      HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding ErrorMessage}"
+          <TextBlock Text="{Binding StreamErrorMessage}"
                      Foreground="{StaticResource TextSecondaryBrush}"
                      FontSize="{StaticResource FontSizeBase}"
                      TextWrapping="Wrap"
                      HorizontalAlignment="Center"
                      TextAlignment="Center"
-                     IsVisible="{Binding ErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                     IsVisible="{Binding StreamErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <Button Content="{Binding [Common.Retry], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding RetryCommand}"
                   Padding="18,8"
