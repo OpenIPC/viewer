@@ -157,7 +157,10 @@ public sealed record UserSettings(
     string SkippedUpdateVersion = "",
     // Keep screen awake (24/7 monitoring / kiosk): asks the OS not to dim or
     // auto-lock the display while the app is open, and pauses IdleStreamMonitor.
-    bool KeepScreenAwake = false)
+    bool KeepScreenAwake = false,
+    // Automatically restart live streams when returning from screen lock or
+    // background (mobile), instead of waiting for backoff or a manual Retry tap.
+    bool AutoReconnectOnResume = true)
 {
     public static UserSettings Default => new();
 }

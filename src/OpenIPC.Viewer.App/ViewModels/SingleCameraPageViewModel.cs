@@ -27,7 +27,9 @@ using Avalonia.Threading;
 
 namespace OpenIPC.Viewer.App.ViewModels;
 
-public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDisposable
+public sealed partial class SingleCameraPageViewModel : ViewModelBase,
+    IRecipient<AppResumedMessage>,
+    IAsyncDisposable
 {
     private readonly LiveStreamCoordinator _coordinator;
     private readonly OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter _router;
@@ -86,6 +88,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // started"). The leaked, stale session is then reused on the next open —
     // which is why an edited RTSP URL didn't take effect until an app restart.
     private bool _activating;
+    private bool _reloading;
     private bool _disposed;
 
     [ObservableProperty]
@@ -373,6 +376,24 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         // LiveStreamSettingsBridge; we re-pull our own stream so the camera
         // page keeps showing video after the swap.
         _coordinator.Invalidated += OnCoordinatorInvalidated;
+
+        WeakReferenceMessenger.Default.Register<AppResumedMessage>(this);
+    }
+
+    public async void Receive(AppResumedMessage message)
+    {
+        if (_disposed || _activating || _reloading)
+            return;
+        if (!_userSettings.Current.AutoReconnectOnResume)
+            return;
+        try
+        {
+            await ReloadStreamAsync(TimeSpan.Zero).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "SingleCamera auto-restart after resume failed");
+        }
     }
 
     private void OnCoordinatorInvalidated(object? sender, EventArgs e)
@@ -864,8 +885,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
             try
             {
                 var session = _coordinator.Acquire(_camera.Id, _quality, options);
-                _stateSub = session.StateChanged.Subscribe(s =>
+                _stateSub = session.StateChanged.Subscribe(s => Dispatcher.UIThread.Post(() =>
                 {
+                    if (_disposed || (Session is not null && !ReferenceEquals(Session, session)))
+                        return;
                     State = s;
                     if (s == SessionState.Failed)
                     {
@@ -875,8 +898,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
                     else
                     {
                         PortReachable = null; // stale once we're no longer failed
+                        if (s is SessionState.Playing or SessionState.Connecting or SessionState.Reconnecting)
+                            ErrorMessage = null;
                     }
-                });
+                }));
                 _telemetrySub = session.Telemetry.Subscribe(t => Telemetry = t);
                 // Capability detect: first decoded audio frame reveals the camera
                 // has a mic, which un-hides the speaker controls.
@@ -1145,23 +1170,40 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // After Apply the camera restarts its streamer; our existing session sees a
     // disconnect anyway, so we release proactively and re-acquire to skip the
     // reconnect-backoff wait inside AutoReconnectingVideoSession.
-    private async Task ReloadStreamAsync()
+    private async Task ReloadStreamAsync(TimeSpan? delay = null)
     {
-        _stateSub?.Dispose();
-        _telemetrySub?.Dispose();
-        _audioPresenceSub?.Dispose();
-        DetachAnalyticsFallback();
-        // Re-detect on the fresh session — a swapped camera may not have audio.
-        HasAudio = false;
-        if (Session is not null)
+        if (_disposed || _reloading)
+            return;
+        _reloading = true;
+        try
         {
-            Session = null;
-            await _coordinator.ReleaseAsync(_camera.Id, _quality).ConfigureAwait(true);
+            ErrorMessage = null;
+            _stateSub?.Dispose();
+            _telemetrySub?.Dispose();
+            _audioPresenceSub?.Dispose();
+            DetachAnalyticsFallback();
+            // Re-detect on the fresh session — a swapped camera may not have audio.
+            HasAudio = false;
+            if (Session is not null)
+            {
+                Session = null;
+                await _coordinator.ReleaseAsync(_camera.Id, _quality).ConfigureAwait(true);
+            }
+            // Empirically camera takes 2–5s to come back after Majestic Apply;
+            // phase-05 risks §"Apply ломает поток". Retry / resume pass TimeSpan.Zero.
+            var wait = delay ?? TimeSpan.FromSeconds(2);
+            if (wait > TimeSpan.Zero)
+            {
+                try { await Task.Delay(wait, CancellationToken.None).ConfigureAwait(true); }
+                catch (OperationCanceledException) { return; }
+            }
+            if (!_disposed)
+                await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
         }
-        // Empirically camera takes 2–5s to come back; phase-05 risks §"Apply ломает поток".
-        try { await Task.Delay(TimeSpan.FromSeconds(2), CancellationToken.None).ConfigureAwait(true); }
-        catch (OperationCanceledException) { return; }
-        await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
+        finally
+        {
+            _reloading = false;
+        }
     }
 
     [RelayCommand]
@@ -1333,7 +1375,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     private async Task RetryAsync()
     {
         ErrorMessage = null;
-        await ReloadStreamAsync().ConfigureAwait(true);
+        await ReloadStreamAsync(TimeSpan.Zero).ConfigureAwait(true);
     }
 
     // Visible only when the user opts in via Settings → Advanced. The flag is
@@ -1813,6 +1855,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         if (_disposed)
             return;
         _disposed = true;
+
+        WeakReferenceMessenger.Default.UnregisterAll(this);
 
         _stateSub?.Dispose();
         _telemetrySub?.Dispose();

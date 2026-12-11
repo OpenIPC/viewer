@@ -29,6 +29,11 @@ public sealed record WindowMinimizedMessage;
 
 public sealed record WindowRestoredMessage;
 
+// Sent by mobile heads when the app returns to the foreground after being
+// stopped (screen lock / app switch). Live views use this to immediately
+// restart streams without waiting for backoff or manual Retry.
+public sealed record AppResumedMessage;
+
 // Desktop kiosk fullscreen (Phase 20): toggles a chrome-free fullscreen grid
 // for an unattended guard station. Raised by the grid's fullscreen button and
 // the F11 key; MainWindowViewModel owns the state.

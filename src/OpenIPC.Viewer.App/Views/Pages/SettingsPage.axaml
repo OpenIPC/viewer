@@ -465,6 +465,10 @@
                     Content="{Binding [Settings.Appearance.KeepScreenAwake], Source={x:Static svc:Localizer.Instance}}"
                     Foreground="{StaticResource TextPrimaryBrush}" />
 
+          <CheckBox IsChecked="{Binding AutoReconnectOnResume}"
+                    Content="{Binding [Settings.Appearance.AutoReconnectOnResume], Source={x:Static svc:Localizer.Instance}}"
+                    Foreground="{StaticResource TextPrimaryBrush}" />
+
           <!-- Desktop only: mobile has no tray. -->
           <CheckBox IsChecked="{Binding CloseToTray}"
                     IsVisible="{Binding IsDesktopPlatform}"
