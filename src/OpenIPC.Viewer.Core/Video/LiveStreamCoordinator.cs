@@ -48,13 +48,18 @@ public sealed class LiveStreamCoordinator : IAsyncDisposable
         }
     }
 
-    public async Task ReleaseAsync(CameraId id, StreamQuality quality)
+    public async Task ReleaseAsync(CameraId id, StreamQuality quality, IVideoSession? expectedSession = null)
     {
         IVideoSession? toDispose = null;
         var key = new SessionKey(id, quality);
         lock (_gate)
         {
             if (!_entries.TryGetValue(key, out var entry))
+                return;
+            // Generation guard: an owner releasing an older session reference
+            // after InvalidateAllAsync must never decrement or dispose a newer
+            // entry acquired by another owner for the same (camera, quality).
+            if (expectedSession is not null && !ReferenceEquals(entry.Session, expectedSession))
                 return;
 
             entry.RefCount--;

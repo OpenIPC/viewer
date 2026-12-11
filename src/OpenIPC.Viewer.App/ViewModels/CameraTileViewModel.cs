@@ -72,9 +72,11 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     private IDisposable? _telemetrySub;
     private IDisposable? _resultsSub;
     private bool _started;
-    private bool _retrying;
+    private bool _restartQueued;
     private bool _disposed;
     private bool _suspended;
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
 
     public Camera Camera { get; }
 
@@ -339,23 +341,56 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     public async Task SetQualityAsync(StreamQuality quality, CancellationToken ct)
     {
         if (_disposed || quality == _quality) return;
-        _stateSub?.Dispose();
-        _telemetrySub?.Dispose();
-        DetachAnalytics();
-        if (Session is not null)
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetimeCts.Token);
+        try
         {
-            Session = null;
-            await _coordinator.ReleaseAsync(Camera.Id, _quality).ConfigureAwait(true);
+            await _lifecycleGate.WaitAsync(linked.Token).ConfigureAwait(true);
         }
-        _quality = quality;
-        State = SessionState.Idle;
-        _started = false;
-        await ActivateAsync(ct).ConfigureAwait(true);
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        try
+        {
+            if (_disposed || quality == _quality) return;
+            await ReleaseCurrentSessionAsync().ConfigureAwait(true);
+            _quality = quality;
+            State = SessionState.Idle;
+            _started = false;
+            await ActivateCoreAsync(linked.Token).ConfigureAwait(true);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     public async Task ActivateAsync(CancellationToken ct)
     {
-        if (_started) return;
+        if (_disposed) return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetimeCts.Token);
+        try
+        {
+            await _lifecycleGate.WaitAsync(linked.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        try
+        {
+            if (_disposed || _started) return;
+            await ActivateCoreAsync(linked.Token).ConfigureAwait(true);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private async Task ActivateCoreAsync(CancellationToken ct)
+    {
+        if (_disposed || ct.IsCancellationRequested || _started) return;
         _started = true;
 
         // Stills mode: no decoder, just poll an HTTP snapshot on an interval.
@@ -379,10 +414,31 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         // attempt and just flags the badge. Resolve failures fall back to LAN so a
         // cloud hiccup never blocks a reachable local camera.
         Uri streamUri = lanUri;
-        CameraCredentials? creds = await _directory.GetCredentialsAsync(Camera.Id, ct).ConfigureAwait(true);
+        CameraCredentials? creds;
+        try
+        {
+            creds = await _directory.GetCredentialsAsync(Camera.Id, ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (_disposed || ct.IsCancellationRequested)
+        {
+            _started = false;
+            return;
+        }
+
+        if (_disposed || ct.IsCancellationRequested)
+        {
+            _started = false;
+            return;
+        }
+
         try
         {
             var resolved = await _router.ResolveAsync(Camera, ct).ConfigureAwait(true);
+            if (_disposed || ct.IsCancellationRequested)
+            {
+                _started = false;
+                return;
+            }
             AccessPath = resolved.Path;
             if (resolved.Path == RemoteAccessPath.LoginRequired)
             {
@@ -425,10 +481,21 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
                 }.Uri;
             }
         }
+        catch (OperationCanceledException) when (_disposed || ct.IsCancellationRequested)
+        {
+            _started = false;
+            return;
+        }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Remote-access routing failed for {Name}; using LAN URI", Camera.Name);
             AccessPath = RemoteAccessPath.Lan;
+        }
+
+        if (_disposed || ct.IsCancellationRequested)
+        {
+            _started = false;
+            return;
         }
 
         // Respect the user-selected RtspTransport from Settings — previously
@@ -437,9 +504,18 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         var options = VideoSessionOptions.Default(streamUri, creds)
             with { Transport = ParseTransport(_userSettings.Current.RtspTransport) };
 
+        IVideoSession? acquired = null;
         try
         {
             var session = _coordinator.Acquire(Camera.Id, _quality, options);
+            acquired = session;
+            if (_disposed || ct.IsCancellationRequested)
+            {
+                await _coordinator.ReleaseAsync(Camera.Id, _quality, session).ConfigureAwait(false);
+                _started = false;
+                return;
+            }
+
             _stateSub = session.StateChanged.Subscribe(s => Dispatcher.UIThread.Post(() =>
             {
                 if (_disposed || (Session is not null && !ReferenceEquals(Session, session)))
@@ -463,6 +539,13 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
             if (session.State == SessionState.Idle)
                 await session.StartAsync(ct).ConfigureAwait(true);
 
+            if (_disposed || ct.IsCancellationRequested)
+            {
+                await ReleaseCurrentSessionAsync().ConfigureAwait(false);
+                _started = false;
+                return;
+            }
+
             // Rebind audio to the fresh session if we were the listener before a
             // quality swap / reconnect (the monitor still points at our camera).
             if (_audio.AttachedCamera == Camera.Id)
@@ -474,11 +557,32 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
 
             AttachAnalytics(session);
         }
+        catch (OperationCanceledException) when (_disposed || ct.IsCancellationRequested)
+        {
+            if (acquired is not null)
+                await ReleaseCurrentSessionAsync().ConfigureAwait(false);
+            _started = false;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to start tile session for camera {Id}", Camera.Id);
             State = SessionState.Failed;
             _ = ProbeReachabilityAsync(); // Attention vs Offline
+        }
+    }
+
+    private async Task ReleaseCurrentSessionAsync()
+    {
+        _stateSub?.Dispose();
+        _stateSub = null;
+        _telemetrySub?.Dispose();
+        _telemetrySub = null;
+        DetachAnalytics();
+        var current = Session;
+        if (current is not null)
+        {
+            Session = null;
+            await _coordinator.ReleaseAsync(Camera.Id, _quality, current).ConfigureAwait(true);
         }
     }
 
@@ -523,23 +627,17 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _statusRegistry?.ReportSession(Camera.Id, value);
 
     // Coordinator dropped every cached session (e.g. RtspTransport flipped in
-    // Settings). Our current Session ref is now disposed — drop subscriptions,
-    // reset state, and re-Acquire on the UI thread so observable updates land
-    // on the bindable thread.
+    // Settings, or app resumed from screen lock). Queue a serialized restart on
+    // the UI thread so any in-flight ActivateAsync finishes cleanly first and
+    // releases its ownership before re-acquiring the fresh session.
     private void OnCoordinatorInvalidated(object? sender, EventArgs e)
     {
-        if (_disposed) return;
+        if (_disposed || StillsMode) return;
         Dispatcher.UIThread.Post(async () =>
         {
             try
             {
-                _stateSub?.Dispose();
-                _telemetrySub?.Dispose();
-                DetachAnalytics();
-                Session = null;
-                State = SessionState.Idle;
-                _started = false;
-                await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
+                await RestartAsync().ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -579,35 +677,39 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         }
     }
 
-    // Retry button on the error cell (and resume-after-unlock). Mirrors
-    // OnCoordinatorInvalidated: drop the dead session, reset state, and re-run
-    // the full Activate path.
+    // Retry button on the error cell (and coordinator invalidation / resume).
+    // Serialized through _lifecycleGate so a restart arriving mid-activation
+    // waits for the initial activation to finish and then releases its session
+    // before acquiring a fresh one. Multiple queued restarts coalesce into one.
     public Task RestartAsync() => RetryAsync();
 
     [RelayCommand]
     private async Task RetryAsync()
     {
-        if (_disposed || _retrying || StillsMode) return;
-        _retrying = true;
+        if (_disposed || StillsMode || _restartQueued) return;
+        _restartQueued = true;
         try
         {
+            await _lifecycleGate.WaitAsync(_lifetimeCts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            _restartQueued = false;
+            return;
+        }
+        _restartQueued = false;
+        try
+        {
+            if (_disposed) return;
             ErrorMessage = null;
-            _stateSub?.Dispose();
-            _telemetrySub?.Dispose();
-            DetachAnalytics();
-            if (Session is not null)
-            {
-                Session = null;
-                await _coordinator.ReleaseAsync(Camera.Id, _quality).ConfigureAwait(true);
-            }
+            await ReleaseCurrentSessionAsync().ConfigureAwait(true);
             State = SessionState.Idle;
             _started = false;
-            if (!_disposed)
-                await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
+            await ActivateCoreAsync(_lifetimeCts.Token).ConfigureAwait(true);
         }
         finally
         {
-            _retrying = false;
+            _lifecycleGate.Release();
         }
     }
 
@@ -686,7 +788,9 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed) return;
         _disposed = true;
+        _lifetimeCts.Cancel();
         _stillsCts?.Cancel();
         _stillsCts?.Dispose();
         _stillsCts = null;
@@ -698,16 +802,33 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _coordinator.Invalidated -= OnCoordinatorInvalidated;
         _audio.Changed -= OnAudioChanged;
         _audio.Detach(Camera.Id); // no-op unless this tile is the current source
-        _stateSub?.Dispose();
-        _telemetrySub?.Dispose();
         _resultsSub?.Dispose();
         if (_nvrEvents is not null)
             _nvrEvents.DetectionsUpdated -= OnNvrDetectionsUpdated;
-        DetachAnalytics();
-        if (Session is not null)
+
+        // Wait for any in-flight Activate/Restart/SetQuality to unwind before
+        // releasing our session so an async activation can never acquire after
+        // disposal finishes.
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            Session = null;
-            await _coordinator.ReleaseAsync(Camera.Id, _quality).ConfigureAwait(false);
+            _stateSub?.Dispose();
+            _stateSub = null;
+            _telemetrySub?.Dispose();
+            _telemetrySub = null;
+            DetachAnalytics();
+            var current = Session;
+            if (current is not null)
+            {
+                Session = null;
+                await _coordinator.ReleaseAsync(Camera.Id, _quality, current).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+            _lifecycleGate.Dispose();
+            _lifetimeCts.Dispose();
         }
     }
 }

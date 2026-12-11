@@ -27,9 +27,7 @@ using Avalonia.Threading;
 
 namespace OpenIPC.Viewer.App.ViewModels;
 
-public sealed partial class SingleCameraPageViewModel : ViewModelBase,
-    IRecipient<AppResumedMessage>,
-    IAsyncDisposable
+public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDisposable
 {
     private readonly LiveStreamCoordinator _coordinator;
     private readonly OpenIPC.Viewer.Core.RemoteAccess.IRemoteAccessRouter _router;
@@ -88,8 +86,17 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
     // started"). The leaked, stale session is then reused on the next open —
     // which is why an edited RTSP URL didn't take effect until an app restart.
     private bool _activating;
-    private bool _reloading;
+    private bool _reloadInFlight;
+    private PendingReload? _pendingReload;
     private bool _disposed;
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
+    private sealed class PendingReload
+    {
+        public TimeSpan Delay;
+        public readonly TaskCompletionSource Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsConnecting))]
@@ -122,7 +129,12 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SourceAspect))]
     private SessionTelemetry? _telemetry;
+    // Non-stream operation errors (snapshot / recording / copy / save-as) shown
+    // in the top-strip red banner; stream recovery must never erase them.
     [ObservableProperty] private string? _errorMessage;
+    // Stream-specific failure reason shown on the Disconnected overlay while
+    // IsFailed is true; cleared when the stream recovers or reloads.
+    [ObservableProperty] private string? _streamErrorMessage;
 
     // AI detections (Phase 15) continue onto this page: boxes computed by the
     // engine (usually still fed by the grid tile's substream) are normalized
@@ -372,35 +384,18 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
         // when the Settings page toggles it so the badges hide/show live.
         _userSettings.Changed += OnUserSettingsChanged;
 
-        // RtspTransport switch from Settings drops every cached session via
-        // LiveStreamSettingsBridge; we re-pull our own stream so the camera
-        // page keeps showing video after the swap.
+        // RtspTransport switch from Settings or foreground resume drops every
+        // cached session via LiveStreamSettingsBridge; we re-pull our own
+        // stream so the camera page keeps showing video after the swap.
         _coordinator.Invalidated += OnCoordinatorInvalidated;
-
-        WeakReferenceMessenger.Default.Register<AppResumedMessage>(this);
-    }
-
-    public async void Receive(AppResumedMessage message)
-    {
-        if (_disposed || _activating || _reloading)
-            return;
-        if (!_userSettings.Current.AutoReconnectOnResume)
-            return;
-        try
-        {
-            await ReloadStreamAsync(TimeSpan.Zero).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "SingleCamera auto-restart after resume failed");
-        }
     }
 
     private void OnCoordinatorInvalidated(object? sender, EventArgs e)
     {
+        if (_disposed) return;
         Dispatcher.UIThread.Post(async () =>
         {
-            try { await ReloadStreamAsync().ConfigureAwait(true); }
+            try { await ReloadStreamAsync(TimeSpan.Zero).ConfigureAwait(true); }
             catch (Exception ex) { _logger.LogWarning(ex, "SingleCamera reload after invalidation failed"); }
         });
     }
@@ -814,11 +809,32 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
 
     public async Task ActivateAsync(CancellationToken ct)
     {
-        // Synchronous gate (no await between check and set) so a second caller
-        // can't slip past while the first is mid-activation. Cleared in finally
-        // so legitimate re-activation (ReloadStreamAsync nulls Session first)
-        // still works.
-        if (Session is not null || _activating || _disposed)
+        if (_disposed)
+            return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetimeCts.Token);
+        try
+        {
+            await _lifecycleGate.WaitAsync(linked.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        try
+        {
+            if (Session is not null || _activating || _disposed)
+                return;
+            await ActivateCoreAsync(linked.Token).ConfigureAwait(true);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private async Task ActivateCoreAsync(CancellationToken ct)
+    {
+        if (Session is not null || _activating || _disposed || ct.IsCancellationRequested)
             return;
         _activating = true;
 
@@ -829,15 +845,29 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
             // each does it differently. A routing failure falls back to the LAN URI so
             // a cloud hiccup never blocks a reachable local camera.
             Uri streamUri = _camera.RtspMainUri;
-            CameraCredentials? creds = await _directory.GetCredentialsAsync(_camera.Id, ct).ConfigureAwait(true);
+            CameraCredentials? creds;
+            try
+            {
+                creds = await _directory.GetCredentialsAsync(_camera.Id, ct).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (_disposed || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (_disposed || ct.IsCancellationRequested)
+                return;
+
             try
             {
                 var resolved = await _router.ResolveAsync(_camera, ct).ConfigureAwait(true);
+                if (_disposed || ct.IsCancellationRequested)
+                    return;
                 StreamPath = resolved.Path;
                 if (resolved.Path == OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.LoginRequired)
                 {
                     // Nothing to dial: say what is missing instead of letting a player fail on it.
-                    ErrorMessage = Localizer.Instance["Streq.CloudCameraNeedsLogin"];
+                    StreamErrorMessage = Localizer.Instance["Streq.CloudCameraNeedsLogin"];
                     State = SessionState.Failed;
                     return;
                 }
@@ -845,7 +875,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
                 {
                     // The person was asked and said no: whatever is behind the new key is not known
                     // to be this camera, so nothing is played from it.
-                    ErrorMessage = Localizer.Instance["Streq.NodeKeyDeclined"];
+                    StreamErrorMessage = Localizer.Instance["Streq.NodeKeyDeclined"];
                     State = SessionState.Failed;
                     return;
                 }
@@ -867,11 +897,18 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
                     streamUri = resolved.StreamUri;
                 }
             }
+            catch (OperationCanceledException) when (_disposed || ct.IsCancellationRequested)
+            {
+                return;
+            }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "Remote-access routing failed for {Camera}; using LAN URI", _camera.Name);
                 StreamPath = OpenIPC.Viewer.Core.RemoteAccess.RemoteAccessPath.Lan;
             }
+
+            if (_disposed || ct.IsCancellationRequested)
+                return;
 
             var options = VideoSessionOptions.Default(streamUri, creds)
                 with
@@ -882,9 +919,17 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
                     EnableAudio = true,
                 };
 
+            IVideoSession? acquired = null;
             try
             {
                 var session = _coordinator.Acquire(_camera.Id, _quality, options);
+                acquired = session;
+                if (_disposed || ct.IsCancellationRequested)
+                {
+                    await _coordinator.ReleaseAsync(_camera.Id, _quality, session).ConfigureAwait(false);
+                    return;
+                }
+
                 _stateSub = session.StateChanged.Subscribe(s => Dispatcher.UIThread.Post(() =>
                 {
                     if (_disposed || (Session is not null && !ReferenceEquals(Session, session)))
@@ -892,14 +937,14 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
                     State = s;
                     if (s == SessionState.Failed)
                     {
-                        ErrorMessage = session.LastError;
+                        StreamErrorMessage = session.LastError;
                         _ = ProbeReachabilityAsync(); // Attention vs Offline
                     }
                     else
                     {
                         PortReachable = null; // stale once we're no longer failed
                         if (s is SessionState.Playing or SessionState.Connecting or SessionState.Reconnecting)
-                            ErrorMessage = null;
+                            StreamErrorMessage = null;
                     }
                 }));
                 _telemetrySub = session.Telemetry.Subscribe(t => Telemetry = t);
@@ -915,6 +960,12 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
                 if (session.State == SessionState.Idle)
                     await session.StartAsync(ct).ConfigureAwait(true);
 
+                if (_disposed || ct.IsCancellationRequested)
+                {
+                    await ReleaseCurrentSessionAsync().ConfigureAwait(false);
+                    return;
+                }
+
                 // Route this camera's audio to the speakers (one-source policy:
                 // attaching here silences any previously listened camera). Sound
                 // only plays once unmuted; default is muted.
@@ -923,18 +974,33 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
 
                 AttachAnalyticsFallback(session);
             }
+            catch (OperationCanceledException) when (_disposed || ct.IsCancellationRequested)
+            {
+                if (acquired is not null)
+                    await ReleaseCurrentSessionAsync().ConfigureAwait(false);
+                return;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to start session for camera {CameraId}", _camera.Id);
-                ErrorMessage = ex.Message;
+                StreamErrorMessage = ex.Message;
                 State = SessionState.Failed;
                 _ = ProbeReachabilityAsync(); // Attention vs Offline
             }
 
+            if (_disposed || ct.IsCancellationRequested)
+                return;
+
             if (HasPtz)
                 await InitPtzAsync(creds, ct).ConfigureAwait(true);
 
+            if (_disposed || ct.IsCancellationRequested)
+                return;
+
             await InitMajesticAsync(creds, ct).ConfigureAwait(true);
+
+            if (_disposed || ct.IsCancellationRequested)
+                return;
 
             // Capability probe in the background — must not block activation.
             _ = ProbeTwoWayAudioAsync(creds, ct);
@@ -944,6 +1010,23 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
         finally
         {
             _activating = false;
+        }
+    }
+
+    private async Task ReleaseCurrentSessionAsync()
+    {
+        _stateSub?.Dispose();
+        _stateSub = null;
+        _telemetrySub?.Dispose();
+        _telemetrySub = null;
+        _audioPresenceSub?.Dispose();
+        _audioPresenceSub = null;
+        DetachAnalyticsFallback();
+        var current = Session;
+        if (current is not null)
+        {
+            Session = null;
+            await _coordinator.ReleaseAsync(_camera.Id, _quality, current).ConfigureAwait(true);
         }
     }
 
@@ -1170,39 +1253,94 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
     // After Apply the camera restarts its streamer; our existing session sees a
     // disconnect anyway, so we release proactively and re-acquire to skip the
     // reconnect-backoff wait inside AutoReconnectingVideoSession.
-    private async Task ReloadStreamAsync(TimeSpan? delay = null)
+    // Requests arriving while a reload is already in flight enqueue a follow-up
+    // reload (coalescing only requests that haven't started yet while keeping
+    // the longest delay) so post-Apply or invalidation reloads are never lost.
+    private Task ReloadStreamAsync(TimeSpan? delay = null)
     {
-        if (_disposed || _reloading)
-            return;
-        _reloading = true;
+        var wait = delay ?? TimeSpan.FromSeconds(2);
+        if (_disposed)
+            return Task.CompletedTask;
+
+        if (_reloadInFlight)
+        {
+            if (_pendingReload is null)
+                _pendingReload = new PendingReload { Delay = wait };
+            else if (wait > _pendingReload.Delay)
+                _pendingReload.Delay = wait;
+            return _pendingReload.Completion.Task;
+        }
+
+        return RunReloadLoopAsync(wait);
+    }
+
+    private async Task RunReloadLoopAsync(TimeSpan initialDelay)
+    {
+        _reloadInFlight = true;
+        var nextDelay = initialDelay;
+        PendingReload? currentPending = null;
         try
         {
-            ErrorMessage = null;
-            _stateSub?.Dispose();
-            _telemetrySub?.Dispose();
-            _audioPresenceSub?.Dispose();
-            DetachAnalyticsFallback();
-            // Re-detect on the fresh session — a swapped camera may not have audio.
-            HasAudio = false;
-            if (Session is not null)
+            while (!_disposed)
             {
-                Session = null;
-                await _coordinator.ReleaseAsync(_camera.Id, _quality).ConfigureAwait(true);
+                try
+                {
+                    await ReloadStreamOnceAsync(nextDelay).ConfigureAwait(true);
+                }
+                finally
+                {
+                    currentPending?.Completion.TrySetResult();
+                }
+
+                currentPending = _pendingReload;
+                _pendingReload = null;
+                if (currentPending is null)
+                    break;
+                nextDelay = currentPending.Delay;
             }
-            // Empirically camera takes 2–5s to come back after Majestic Apply;
-            // phase-05 risks §"Apply ломает поток". Retry / resume pass TimeSpan.Zero.
-            var wait = delay ?? TimeSpan.FromSeconds(2);
-            if (wait > TimeSpan.Zero)
-            {
-                try { await Task.Delay(wait, CancellationToken.None).ConfigureAwait(true); }
-                catch (OperationCanceledException) { return; }
-            }
-            if (!_disposed)
-                await ActivateAsync(CancellationToken.None).ConfigureAwait(true);
         }
         finally
         {
-            _reloading = false;
+            _reloadInFlight = false;
+            currentPending?.Completion.TrySetResult();
+            var leftover = _pendingReload;
+            _pendingReload = null;
+            leftover?.Completion.TrySetResult();
+        }
+    }
+
+    private async Task ReloadStreamOnceAsync(TimeSpan wait)
+    {
+        var ct = _lifetimeCts.Token;
+        try
+        {
+            await _lifecycleGate.WaitAsync(ct).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        try
+        {
+            if (_disposed || ct.IsCancellationRequested)
+                return;
+            StreamErrorMessage = null;
+            // Re-detect on the fresh session — a swapped camera may not have audio.
+            HasAudio = false;
+            await ReleaseCurrentSessionAsync().ConfigureAwait(true);
+            // Empirically camera takes 2–5s to come back after Majestic Apply;
+            // phase-05 risks §"Apply ломает поток". Retry / invalidation pass TimeSpan.Zero.
+            if (wait > TimeSpan.Zero)
+            {
+                try { await Task.Delay(wait, ct).ConfigureAwait(true); }
+                catch (OperationCanceledException) { return; }
+            }
+            if (!_disposed && !ct.IsCancellationRequested)
+                await ActivateCoreAsync(ct).ConfigureAwait(true);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
         }
     }
 
@@ -1368,13 +1506,13 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
         }
     }
 
-    // Bound to the Retry button on the Disconnected overlay. Clears the error
-    // banner and re-runs the full Activate path (which re-acquires the session
+    // Bound to the Retry button on the Disconnected overlay. Clears the stream
+    // error and re-runs the full Activate path (which re-acquires the session
     // and re-subscribes to State / Telemetry).
     [RelayCommand]
     private async Task RetryAsync()
     {
-        ErrorMessage = null;
+        StreamErrorMessage = null;
         await ReloadStreamAsync(TimeSpan.Zero).ConfigureAwait(true);
     }
 
@@ -1855,16 +1993,15 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
         if (_disposed)
             return;
         _disposed = true;
+        _lifetimeCts.Cancel();
 
-        WeakReferenceMessenger.Default.UnregisterAll(this);
+        var pending = _pendingReload;
+        _pendingReload = null;
+        pending?.Completion.TrySetResult();
 
-        _stateSub?.Dispose();
-        _telemetrySub?.Dispose();
-        _audioPresenceSub?.Dispose();
         _detectionsSub?.Dispose();
         if (_nvrEvents is not null)
             _nvrEvents.DetectionsUpdated -= OnNvrDetectionsUpdated;
-        DetachAnalyticsFallback();
         _recordings.StateChanged -= OnRecordingsStateChanged;
         _recordings.RecordingFailed -= OnRecordingFailed;
         _userSettings.Changed -= OnUserSettingsChanged;
@@ -1880,10 +2017,31 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase,
             await Ptz.DisposeAsync().ConfigureAwait(false);
             Ptz = null;
         }
-        if (Session is not null)
+
+        // Wait for any in-flight Activate/Reload to unwind before releasing our
+        // session so an async activation can never acquire after disposal ends.
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            Session = null;
-            await _coordinator.ReleaseAsync(_camera.Id, _quality).ConfigureAwait(false);
+            _stateSub?.Dispose();
+            _stateSub = null;
+            _telemetrySub?.Dispose();
+            _telemetrySub = null;
+            _audioPresenceSub?.Dispose();
+            _audioPresenceSub = null;
+            DetachAnalyticsFallback();
+            var current = Session;
+            if (current is not null)
+            {
+                Session = null;
+                await _coordinator.ReleaseAsync(_camera.Id, _quality, current).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+            _lifecycleGate.Dispose();
+            _lifetimeCts.Dispose();
         }
         // NOTE: we deliberately do NOT stop the recording on page close —
         // the camera keeps recording in the background until the user
