@@ -477,7 +477,7 @@ public class StreqClientTests
         var token = new TunnelToken("tok_abc", new Uri("wss://relay.example.com/t/tok_abc"), "Archive", DateTimeOffset.UtcNow.AddMinutes(1));
         var url = StreqArchiveUrl.Build(token, "/records/2026-12-12/clip 01.mp4");
 
-        Assert.Equal("https://relay.example.com/a/tok_abc/records/2026-12-12/clip%2001.mp4", url.ToString());
+        Assert.Equal("https://relay.example.com/a/tok_abc/records/2026-12-12/clip%2001.mp4", url.AbsoluteUri);
         Assert.Throws<ArgumentException>(() => StreqArchiveUrl.Build(token, "/records/../etc/passwd"));
     }
 
