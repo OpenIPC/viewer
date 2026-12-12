@@ -194,9 +194,12 @@ public sealed partial class StreqCameraViewModel : ObservableObject
             else
             {
                 State = StreqCameraState.Cloud;
-                Subtitle = string.IsNullOrEmpty(node.OverlayIp)
+                var line = string.IsNullOrEmpty(node.OverlayIp)
                     ? string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.Cam.NodeFormat"], StreqNodes.Label(node))
                     : string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.Cam.NodeIpFormat"], StreqNodes.Label(node), node.OverlayIp);
+                if (node.LastEvent is { } last)
+                    line += " · " + Dialogs.CloudAlertViewModel.DescribeEvent(last);
+                Subtitle = line;
             }
         }
 
