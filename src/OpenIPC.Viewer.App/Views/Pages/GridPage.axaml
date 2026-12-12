@@ -468,9 +468,16 @@
                                   Command="{Binding SnapshotCommand}"
                                   IsVisible="{Binding !IsFailed}"
                                   ToolTip.Tip="{Binding [Tile.Snapshot], Source={x:Static svc:Localizer.Instance}}">
-                            <Path Classes="lucide" Data="{StaticResource IconCamera}"
-                                  Stroke="White" Width="14" Height="14"
-                                  VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            <Viewbox Width="14" Height="14"
+                                     Stretch="Uniform"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center">
+                              <Canvas Width="24" Height="24">
+                                <Path Classes="lucide" Stretch="None" StrokeThickness="2"
+                                      Data="{StaticResource IconCamera}"
+                                      Stroke="White" />
+                              </Canvas>
+                            </Viewbox>
                           </Button>
 
                           <!-- Listen toggle (Phase 17): makes this tile the single audio source. -->
@@ -479,16 +486,21 @@
                                   Command="{Binding ToggleListenCommand}"
                                   IsVisible="{Binding AudioAvailable}"
                                   ToolTip.Tip="{Binding [CameraPage.Tooltip.Listen], Source={x:Static svc:Localizer.Instance}}">
-                            <Panel>
-                              <Path Classes="lucide" Data="{StaticResource IconVolume}"
-                                    Stroke="White" Width="14" Height="14"
-                                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    IsVisible="{Binding IsListening}" />
-                              <Path Classes="lucide" Data="{StaticResource IconVolumeMuted}"
-                                    Stroke="White" Width="14" Height="14"
-                                    VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    IsVisible="{Binding !IsListening}" />
-                            </Panel>
+                            <Viewbox Width="14" Height="14"
+                                     Stretch="Uniform"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center">
+                              <Canvas Width="24" Height="24">
+                                <Path Classes="lucide" Stretch="None" StrokeThickness="2"
+                                      Data="{StaticResource IconVolume}"
+                                      Stroke="White"
+                                      IsVisible="{Binding IsListening}" />
+                                <Path Classes="lucide" Stretch="None" StrokeThickness="2"
+                                      Data="{StaticResource IconVolumeMuted}"
+                                      Stroke="White"
+                                      IsVisible="{Binding !IsListening}" />
+                              </Canvas>
+                            </Viewbox>
                           </Button>
                         </StackPanel>
 
