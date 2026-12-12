@@ -127,6 +127,17 @@ public interface IStreqClient
     Task<IReadOnlyList<StreqNodeEvent>> GetNodeEventsAsync(string nodeId, DateTimeOffset? from, CancellationToken ct);
 
     /// <summary>
+    /// <c>GET /v1/nodes/{nodeId}/events/summary[?from=&amp;to=&amp;bucketSec=]</c> — bucketed event
+    /// counts and offline spans for the 24h / 7-day timeline strip (T9). Needs <c>view</c>.
+    /// </summary>
+    Task<StreqNodeEventSummary> GetNodeEventsSummaryAsync(
+        string nodeId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int? bucketSec,
+        CancellationToken ct);
+
+    /// <summary>
     /// <c>GET /v1/nodes/{nodeId}/events/{eventId}/snapshot</c> — the JPEG the detector found something
     /// in. Fetched with this app's own session: the picture never rides in the push.
     /// </summary>

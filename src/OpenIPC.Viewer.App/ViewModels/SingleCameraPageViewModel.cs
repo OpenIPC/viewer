@@ -46,6 +46,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     private readonly ICameraActionRunner _actionRunner;
     private readonly IReachabilityProbe _reachability;
     private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints _endpoints;
+    private readonly OpenIPC.Viewer.Core.Streq.IStreqClient? _streq;
+    private readonly OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? _enrollment;
     private readonly Services.ImageViewerFactory _viewerFactory;
     // The snapshot behind SnapshotPath, kept so "Open" can show it in the app's own viewer.
     private OpenIPC.Viewer.Core.Snapshots.Snapshot? _lastSnapshot;
@@ -330,10 +332,14 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         AnalyticsBootstrap analyticsBootstrap,
         UiModeGate uiMode,
         ILogger<SingleCameraPageViewModel> logger,
-        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
+        OpenIPC.Viewer.Core.Streq.IStreqClient? streq = null,
+        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null)
     {
         Ui = uiMode;
         _nvrEvents = nvrEvents;
+        _streq = streq;
+        _enrollment = enrollment;
         _camera = camera;
         _actionRepo = actionRepo;
         _actionRunner = actionRunner;
@@ -1700,6 +1706,26 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         }
         catch (Exception ex)
         {
+            if (mode is NightMode.Day or NightMode.Night && _streq is not null && _enrollment is not null)
+            {
+                try
+                {
+                    using var cmdCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    var nodeId = await _enrollment.GetBoundNodeIdAsync(_camera.Id, cmdCts.Token).ConfigureAwait(true);
+                    if (!string.IsNullOrWhiteSpace(nodeId))
+                    {
+                        var cmd = mode == NightMode.Night ? "NightModeOn" : "NightModeOff";
+                        await _streq.SendNodeCommandAsync(nodeId, cmd, cmdCts.Token).ConfigureAwait(true);
+                        CurrentNightMode = mode;
+                        MajesticError = null;
+                        return;
+                    }
+                }
+                catch (Exception cmdEx)
+                {
+                    _logger.LogDebug(cmdEx, "Cloud night-mode directive fallback failed for {CameraId}", _camera.Id);
+                }
+            }
             _logger.LogWarning(ex, "Failed to set night mode {Mode}", mode);
             MajesticError = ex.Message;
         }
