@@ -196,6 +196,20 @@ public sealed class StreqClient : IStreqClient
             throw await BuildErrorAsync(resp, ct).ConfigureAwait(false);
     }
 
+    public Task<StreqEnrollResponse> SelfEnrollAsync(StreqSelfEnrollRequest request, CancellationToken ct) =>
+        SendAsync<StreqEnrollResponse>(
+            HttpMethod.Post,
+            "nodes/self",
+            JsonContent.Create(request, options: WireJsonOptions),
+            ct);
+
+    public Task<StreqNetworkMap> GetNodeMapAsync(string nodeId, CancellationToken ct) =>
+        SendAsync<StreqNetworkMap>(
+            HttpMethod.Get,
+            $"nodes/{Uri.EscapeDataString(nodeId)}/map",
+            content: null,
+            ct);
+
     // For answers that are not a JSON body to parse (204s, a JPEG) — the caller reads the status.
     private async Task<HttpResponseMessage> SendRawAsync(
         HttpMethod method, string relativePath, HttpContent? content, CancellationToken ct)
