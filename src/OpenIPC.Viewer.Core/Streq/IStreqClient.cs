@@ -154,4 +154,16 @@ public interface IStreqClient
     /// (<c>NightModeOn</c>, <c>NightModeOff</c>, <c>EnableMotion</c>, <c>Restart</c>, <c>Reboot</c>).
     /// </summary>
     Task SendNodeCommandAsync(string nodeId, string command, CancellationToken ct);
+
+    /// <summary>
+    /// <c>POST /v1/nodes/self</c> — enrolls this viewer app as a <c>Desktop</c> or <c>App</c> node
+    /// in the account's overlay network and returns its WireGuard join material (Stream D).
+    /// </summary>
+    Task<StreqEnrollResponse> SelfEnrollAsync(StreqSelfEnrollRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// <c>GET /v1/nodes/{nodeId}/map</c> — returns the ACL-filtered peer map for an enrolled
+    /// overlay node (Stream D).
+    /// </summary>
+    Task<StreqNetworkMap> GetNodeMapAsync(string nodeId, CancellationToken ct);
 }

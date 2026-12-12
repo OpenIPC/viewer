@@ -518,6 +518,79 @@ public class StreqClientTests
         Assert.NotNull(summary.Offline[0].To);
     }
 
+    [Fact]
+    public async Task SelfEnroll_posts_camelCase_and_deserializes_join_material()
+    {
+        string? body = null;
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Post, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/self", req.RequestUri!.ToString());
+            body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return Json(HttpStatusCode.OK, """
+                {
+                    "nodeId": "node_app1",
+                    "networkId": "net_1",
+                    "fabric": "Wireguard",
+                    "join": {
+                        "kind": "Wireguard",
+                        "overlayIp": "10.80.1.9",
+                        "hubEndpoint": "hub.example:51820",
+                        "hubPublicKey": "hubkey==",
+                        "networkSubnet": "10.80.1.0/24",
+                        "hubOverlayIp": "10.80.1.1"
+                    }
+                }
+                """);
+        });
+        var client = NewClient(handler, configured: true);
+
+        var resp = await client.SelfEnrollAsync(
+            new StreqSelfEnrollRequest("pubkey==", "Desktop", "my-pc", AgentVersion: "0.4.0"),
+            CancellationToken.None);
+
+        Assert.Contains("\"devicePublicKey\":\"pubkey==\"", body);
+        Assert.Contains("\"kind\":\"Desktop\"", body);
+        Assert.Equal("node_app1", resp.NodeId);
+        Assert.Equal("10.80.1.9", resp.Join.OverlayIp);
+        Assert.Equal("hub.example:51820", resp.Join.HubEndpoint);
+    }
+
+    [Fact]
+    public async Task GetNodeMap_deserializes_peers()
+    {
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/node_app1/map", req.RequestUri!.ToString());
+            return Json(HttpStatusCode.OK, """
+                {
+                    "network": "net_1",
+                    "fabric": "Wireguard",
+                    "version": 4,
+                    "selfOverlayIp": "10.80.1.9",
+                    "peers": [
+                        {
+                            "node": "node_cam1",
+                            "kind": "Camera",
+                            "overlayIp": "10.80.1.2",
+                            "publicKey": "camkey==",
+                            "state": "Relayed"
+                        }
+                    ]
+                }
+                """);
+        });
+        var client = NewClient(handler, configured: true);
+
+        var map = await client.GetNodeMapAsync("node_app1", CancellationToken.None);
+
+        Assert.Equal(4, map.Version);
+        Assert.Equal("10.80.1.9", map.SelfOverlayIp);
+        Assert.Single(map.Peers);
+        Assert.Equal("10.80.1.2", map.Peers[0].OverlayIp);
+    }
+
     private static StreqClient NewClient(StubHandler handler, bool configured)
     {
         var secrets = new InMemorySecretsStore();
