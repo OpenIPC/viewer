@@ -1,9 +1,92 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-  <!--
-    Tile styles — placeholder. Camera tiles, status tiles, etc. land here
-    starting Phase 1 (CameraCardView) and Phase 3 (grid tiles).
-  -->
+  <!-- Grid slot container: separates adjacent dark feeds and frames empty cells. -->
+  <Style Selector="Border.grid-slot">
+    <Setter Property="Margin" Value="4" />
+    <Setter Property="Background" Value="{StaticResource Bg0Brush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderMediumBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+
+  <Style Selector="Border.tile-empty">
+    <Setter Property="Background" Value="{StaticResource Bg1Brush}" />
+  </Style>
+
+  <!-- Suppress Fluent's rectangular focus adorner; tile-focus-ring draws our rounded ring. -->
+  <Style Selector="Grid.tile-host">
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+  </Style>
+
+  <!-- Hover and keyboard / Android TV D-pad ring on occupied tiles only (never empty slots). -->
+  <Style Selector="Border.tile-focus-ring">
+    <Setter Property="BorderBrush" Value="{StaticResource BorderMediumBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Grid.tile-host:pointerover Border.tile-focus-ring">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <!-- Inset white ring with a dark outer shadow stays distinct from the outer AccentBrush
+       selection border and legible over Light theme (#e8eaed) and bright video frames. -->
+  <Style Selector="Grid.tile-host:focus-visible Border.tile-focus-ring">
+    <Setter Property="Margin" Value="2" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="BorderBrush" Value="White" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BoxShadow" Value="0 0 0 1 #B3000000" />
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+
+  <!-- Dark translucent pill over live video; stays legible in both Light and Dark themes. -->
+  <Style Selector="Border.tile-pill">
+    <Setter Property="Background" Value="#99000000" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+
+  <Style Selector="Border.tile-badge">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+
+  <!-- Circular overlay icon button (Snapshot, Listen). 28px keeps dense-grid bars unclipped. -->
+  <Style Selector="Button.tile-action">
+    <Setter Property="Background" Value="#99000000" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.tile-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#CC000000" />
+  </Style>
+  <Style Selector="Button.tile-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#E6000000" />
+  </Style>
+  <Style Selector="Button.tile-action:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
+  <Style Selector="Button.tile-action.listening">
+    <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+  </Style>
+  <Style Selector="Button.tile-action.listening:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AccentHoverBrush}" />
+  </Style>
+  <Style Selector="Button.tile-action.listening:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="White" />
+    <Setter Property="BorderThickness" Value="2" />
+  </Style>
 
 </Styles>

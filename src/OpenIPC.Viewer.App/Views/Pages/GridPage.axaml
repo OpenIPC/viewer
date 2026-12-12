@@ -363,21 +363,22 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate>
-          <Border Margin="4"
-                  Background="{StaticResource Bg0Brush}"
-                  CornerRadius="6"
-                  ClipToBounds="True"
+          <Border Classes="grid-slot"
                   input:DragDrop.AllowDrop="True"
                   AttachedToVisualTree="OnSlotAttached">
             <Grid>
               <!-- Empty placeholder -->
-              <Border IsVisible="{Binding ., Converter={x:Static ObjectConverters.IsNull}}"
-                      Background="{StaticResource Bg1Brush}">
-                <TextBlock Text="{Binding [Grid.EmptySlot], Source={x:Static svc:Localizer.Instance}}"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           Foreground="{StaticResource TextTertiaryBrush}"
-                           FontSize="{StaticResource FontSizeSm}" />
+              <Border Classes="tile-empty"
+                      IsVisible="{Binding ., Converter={x:Static ObjectConverters.IsNull}}">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+                  <Path Classes="lucide" Data="{StaticResource IconVideoCam}"
+                        Stroke="{StaticResource TextTertiaryBrush}"
+                        Width="20" Height="20" Opacity="0.75" HorizontalAlignment="Center" />
+                  <TextBlock Text="{Binding [Grid.EmptySlot], Source={x:Static svc:Localizer.Instance}}"
+                             HorizontalAlignment="Center"
+                             Foreground="{StaticResource TextTertiaryBrush}"
+                             FontSize="{StaticResource FontSizeSm}" />
+                </StackPanel>
               </Border>
 
               <!-- Tile -->
@@ -387,7 +388,8 @@
                   <DataTemplate DataType="vm:CameraTileViewModel">
                     <!-- Focusable + KeyDown: a TV remote (no touch) reaches the tile with the
                          D-pad and opens the camera with OK. -->
-                    <Grid Cursor="Hand"
+                    <Grid Classes="tile-host"
+                          Cursor="Hand"
                           Background="Transparent"
                           Focusable="True"
                           KeyDown="OnTileKeyDown"
@@ -411,7 +413,9 @@
                       <!-- Selection highlight ring (camera-actions multi-select). -->
                       <Border IsVisible="{Binding IsSelected}" IsHitTestVisible="False"
                               BorderBrush="{StaticResource AccentBrush}" BorderThickness="3"
-                              Background="#2A5B6CD9" CornerRadius="4" />
+                              CornerRadius="7">
+                        <Border Background="{StaticResource AccentBrush}" Opacity="0.18" CornerRadius="5" />
+                      </Border>
 
                       <!-- Center select indicator, shown only in selection mode. -->
                       <Panel IsVisible="{Binding IsSelectionMode}" IsHitTestVisible="False"
@@ -421,76 +425,106 @@
                         <Border Width="44" Height="44" CornerRadius="22"
                                 Background="{StaticResource AccentBrush}"
                                 IsVisible="{Binding IsSelected}">
-                          <TextBlock Text="✓" Foreground="White" FontSize="22" FontWeight="Bold"
-                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <Path Classes="lucide" Data="{StaticResource IconCheck}"
+                                Stroke="White" StrokeThickness="2.5"
+                                Width="20" Height="20"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                       </Panel>
 
-                      <!-- Top-left: name + remote-access path badge (B5) -->
-                      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Spacing="4">
-                        <Border Background="#90000000" CornerRadius="3" Padding="6,2" HorizontalAlignment="Left">
-                          <TextBlock Text="{Binding Name}" Foreground="White" FontSize="13" FontWeight="Medium" />
+                      <!-- Top overlay row: name + remote-access path badge (left), state badge (right). -->
+                      <Grid VerticalAlignment="Top" Margin="6"
+                            ColumnDefinitions="*,Auto" ColumnSpacing="6"
+                            IsHitTestVisible="False">
+                        <StackPanel Grid.Column="0" Spacing="4" HorizontalAlignment="Left">
+                          <Border Classes="tile-pill" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding Name}" Foreground="White"
+                                       FontSize="12.5" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          </Border>
+                          <Border Classes="tile-badge" Background="{StaticResource AccentBrush}"
+                                  HorizontalAlignment="Left"
+                                  IsVisible="{Binding ShowPathBadge}">
+                            <TextBlock Text="{Binding PathBadge}" Foreground="White"
+                                       FontFamily="{StaticResource FontMono}" FontSize="10" FontWeight="SemiBold" />
+                          </Border>
+                        </StackPanel>
+
+                        <Border Grid.Column="1" VerticalAlignment="Top" Classes="tile-badge"
+                                Background="{Binding Status, Converter={x:Static conv:CameraStatusColorConverter.Instance}}">
+                          <TextBlock Text="{Binding StateLabel}" Foreground="White"
+                                     FontFamily="{StaticResource FontMono}" FontSize="10" FontWeight="SemiBold" />
                         </Border>
-                        <Border Background="{StaticResource AccentBrush}" CornerRadius="3" Padding="6,2"
-                                HorizontalAlignment="Left"
-                                IsVisible="{Binding ShowPathBadge}">
-                          <TextBlock Text="{Binding PathBadge}" Foreground="White"
-                                     FontFamily="{StaticResource FontMono}" FontSize="10" />
-                        </Border>
-                      </StackPanel>
+                      </Grid>
 
-                      <!-- Bottom-center: object counter -->
-                      <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="8"
-                              Background="#90000000" CornerRadius="3" Padding="6,2"
-                              IsVisible="{Binding HasDetections}">
-                        <TextBlock Text="{Binding DetectionCounter}" Foreground="White" FontSize="11" FontWeight="Medium" />
-                      </Border>
+                      <!-- Bottom overlay row: snapshot + listen (left) and detections / stats (right),
+                           laid out in one row so pills never collide on dense grids. -->
+                      <Grid VerticalAlignment="Bottom" Margin="6"
+                            ColumnDefinitions="Auto,*" ColumnSpacing="4">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4"
+                                    VerticalAlignment="Bottom">
+                          <!-- HD snapshot. The tile streams SD, but the service grabs an HD source. -->
+                          <Button Classes="tile-action"
+                                  Command="{Binding SnapshotCommand}"
+                                  IsVisible="{Binding !IsFailed}"
+                                  ToolTip.Tip="{Binding [Tile.Snapshot], Source={x:Static svc:Localizer.Instance}}">
+                            <Viewbox Width="14" Height="14"
+                                     Stretch="Uniform"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center">
+                              <Canvas Width="24" Height="24">
+                                <Path Classes="lucide" Stretch="None" StrokeThickness="2"
+                                      Data="{StaticResource IconCamera}"
+                                      Stroke="White" />
+                              </Canvas>
+                            </Viewbox>
+                          </Button>
 
-                      <!-- Top-right: state badge -->
-                      <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
-                              CornerRadius="3" Padding="6,2"
-                              Background="{Binding Status, Converter={x:Static conv:CameraStatusColorConverter.Instance}}">
-                        <TextBlock Text="{Binding StateLabel}" Foreground="White"
-                                   FontFamily="{StaticResource FontMono}" FontSize="10" />
-                      </Border>
+                          <!-- Listen toggle (Phase 17): makes this tile the single audio source. -->
+                          <Button Classes="tile-action"
+                                  Classes.listening="{Binding IsListening}"
+                                  Command="{Binding ToggleListenCommand}"
+                                  IsVisible="{Binding AudioAvailable}"
+                                  ToolTip.Tip="{Binding [CameraPage.Tooltip.Listen], Source={x:Static svc:Localizer.Instance}}">
+                            <Viewbox Width="14" Height="14"
+                                     Stretch="Uniform"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center">
+                              <Canvas Width="24" Height="24">
+                                <Path Classes="lucide" Stretch="None" StrokeThickness="2"
+                                      Data="{StaticResource IconVolume}"
+                                      Stroke="White"
+                                      IsVisible="{Binding IsListening}" />
+                                <Path Classes="lucide" Stretch="None" StrokeThickness="2"
+                                      Data="{StaticResource IconVolumeMuted}"
+                                      Stroke="White"
+                                      IsVisible="{Binding !IsListening}" />
+                              </Canvas>
+                            </Viewbox>
+                          </Button>
+                        </StackPanel>
 
-                      <!-- Bottom-right: stats (codec • res • fps) -->
-                      <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8"
-                              Background="#80000000" CornerRadius="3" Padding="6,2"
-                              IsVisible="{Binding HasStats}">
-                        <TextBlock Text="{Binding StatsLabel}"
-                                   FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="White" />
-                      </Border>
+                        <DockPanel Grid.Column="1" LastChildFill="True" IsHitTestVisible="False"
+                                   VerticalAlignment="Bottom">
+                          <Border DockPanel.Dock="Left" Classes="tile-pill"
+                                  HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                  MaxWidth="110"
+                                  Margin="0,0,4,0"
+                                  IsVisible="{Binding HasDetections}">
+                            <TextBlock Text="{Binding DetectionCounter}" Foreground="White"
+                                       FontSize="11" FontWeight="Medium"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          </Border>
 
-                      <!-- Bottom-left: HD snapshot. The tile streams SD, but the
-                           service grabs an HD source (Majestic HTTP / brief main). -->
-                      <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8"
-                              Command="{Binding SnapshotCommand}"
-                              IsVisible="{Binding !IsFailed}"
-                              Background="#80000000" CornerRadius="14"
-                              Width="28" Height="28" Padding="0"
-                              ToolTip.Tip="{Binding [Tile.Snapshot], Source={x:Static svc:Localizer.Instance}}">
-                        <Path Classes="lucide" Data="{StaticResource IconCamera}"
-                              Stroke="White" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                      </Button>
-
-                      <!-- Listen toggle (Phase 17): makes this tile the single
-                           audio source. Shown when a native sink exists. -->
-                      <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="44,8,8,8"
-                              Command="{Binding ToggleListenCommand}"
-                              IsVisible="{Binding AudioAvailable}"
-                              Background="#80000000" CornerRadius="14"
-                              Width="28" Height="28" Padding="0"
-                              ToolTip.Tip="{Binding [CameraPage.Tooltip.Listen], Source={x:Static svc:Localizer.Instance}}">
-                        <Panel>
-                          <Path Classes="lucide" Data="{StaticResource IconVolume}"
-                                Stroke="{StaticResource AccentBrush}" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                IsVisible="{Binding IsListening}" />
-                          <Path Classes="lucide" Data="{StaticResource IconVolumeMuted}"
-                                Stroke="White" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                IsVisible="{Binding !IsListening}" />
-                        </Panel>
-                      </Button>
+                          <Border Classes="tile-pill"
+                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                  IsVisible="{Binding HasStats}">
+                            <TextBlock Text="{Binding StatsLabel}"
+                                       FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="White"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          </Border>
+                        </DockPanel>
+                      </Grid>
 
                       <!-- Brief "captured" flash. -->
                       <Border IsVisible="{Binding SnapshotFlash}" Background="#50FFFFFF"
@@ -501,7 +535,7 @@
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
                           <ProgressBar IsIndeterminate="True" Width="110" />
                           <TextBlock Text="{Binding ConnectingLabel}"
-                                     Foreground="{StaticResource TextSecondaryBrush}"
+                                     Foreground="#CCFFFFFF"
                                      FontSize="{StaticResource FontSizeSm}"
                                      HorizontalAlignment="Center" />
                         </StackPanel>
@@ -515,32 +549,49 @@
                                 Stroke="{StaticResource DangerBrush}" Width="26" Height="26"
                                 HorizontalAlignment="Center" />
                           <TextBlock Text="{Binding [Stream.Disconnected], Source={x:Static svc:Localizer.Instance}}"
-                                     Foreground="{StaticResource TextPrimaryBrush}"
+                                     Foreground="White"
                                      FontSize="{StaticResource FontSizeBase}"
                                      FontWeight="Medium"
                                      HorizontalAlignment="Center" />
                           <TextBlock Text="{Binding ErrorDetail}"
-                                     Foreground="{StaticResource TextTertiaryBrush}"
+                                     Foreground="#B3FFFFFF"
                                      FontFamily="{StaticResource FontMono}"
                                      FontSize="11"
                                      TextWrapping="Wrap"
                                      TextAlignment="Center"
                                      HorizontalAlignment="Center" />
-                          <StackPanel Orientation="Horizontal" Spacing="8"
-                                      HorizontalAlignment="Center" Margin="0,4,0,0">
+                          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
+                                     HorizontalAlignment="Center" Margin="0,4,0,0">
                             <Button Content="{Binding [Common.Retry], Source={x:Static svc:Localizer.Instance}}"
                                     Command="{Binding RetryCommand}"
                                     Background="{StaticResource AccentBrush}" Foreground="White"
                                     CornerRadius="6" Padding="13,6" FontSize="12" />
+                            <Button Command="{Binding ToggleListenCommand}"
+                                    IsVisible="{Binding IsListening}"
+                                    ToolTip.Tip="{Binding [CameraPage.Tooltip.Mute], Source={x:Static svc:Localizer.Instance}}"
+                                    Background="Transparent"
+                                    BorderBrush="#66FFFFFF" BorderThickness="1"
+                                    Foreground="#E6FFFFFF"
+                                    CornerRadius="6" Padding="11,6" FontSize="12">
+                              <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Path Classes="lucide" Data="{StaticResource IconVolumeMuted}"
+                                      Stroke="#E6FFFFFF" Width="13" Height="13" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding [CameraPage.Tooltip.Mute], Source={x:Static svc:Localizer.Instance}}"
+                                           VerticalAlignment="Center" />
+                              </StackPanel>
+                            </Button>
                             <Button Content="{Binding [Common.Close], Source={x:Static svc:Localizer.Instance}}"
                                     Command="{Binding CloseCommand}"
                                     Background="Transparent"
-                                    BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
-                                    Foreground="{StaticResource TextSecondaryBrush}"
+                                    BorderBrush="#66FFFFFF" BorderThickness="1"
+                                    Foreground="#E6FFFFFF"
                                     CornerRadius="6" Padding="13,6" FontSize="12" />
-                          </StackPanel>
+                          </WrapPanel>
                         </StackPanel>
                       </Border>
+
+                      <!-- D-pad / keyboard focus ring (visible only on keyboard/remote focus). -->
+                      <Border Classes="tile-focus-ring" IsHitTestVisible="False" />
                     </Grid>
                   </DataTemplate>
                 </ContentControl.ContentTemplate>
