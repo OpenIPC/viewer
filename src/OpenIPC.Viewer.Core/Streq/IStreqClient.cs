@@ -131,4 +131,16 @@ public interface IStreqClient
     /// in. Fetched with this app's own session: the picture never rides in the push.
     /// </summary>
     Task<byte[]> GetEventSnapshotAsync(string nodeId, string eventId, CancellationToken ct);
+
+    /// <summary>
+    /// <c>GET /v1/nodes/{nodeId}/events/{eventId}/clip</c> — the stored MP4 event clip (T10), when
+    /// <see cref="StreqNodeEvent.HasClip"/> is true.
+    /// </summary>
+    Task<byte[]> GetEventClipAsync(string nodeId, string eventId, CancellationToken ct);
+
+    /// <summary>
+    /// <c>POST /v1/nodes/{nodeId}/command</c> — queues a one-shot node directive command
+    /// (<c>NightModeOn</c>, <c>NightModeOff</c>, <c>EnableMotion</c>, <c>Restart</c>, <c>Reboot</c>).
+    /// </summary>
+    Task SendNodeCommandAsync(string nodeId, string command, CancellationToken ct);
 }

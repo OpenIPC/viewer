@@ -581,8 +581,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         try
         {
             var creds = await _directory.GetCredentialsAsync(_camera.Id, CancellationToken.None).ConfigureAwait(true);
-            var ep = new BackchannelEndpoint(_camera.RtspMainUri, creds);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var ep = await ResolveBackchannelEndpointAsync(creds, cts.Token).ConfigureAwait(true);
             var result = await _talk.StartAsync(ep, cts.Token).ConfigureAwait(true);
             if (result == TalkStartResult.Unsupported)
             {
@@ -617,9 +617,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         if (_camera.OnvifEnabled && !_camera.HasAudioOut) return; // ONVIF already says no speaker
         try
         {
-            var ep = new BackchannelEndpoint(_camera.RtspMainUri, creds);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(8));
+            var ep = await ResolveBackchannelEndpointAsync(creds, cts.Token).ConfigureAwait(false);
             var ok = await _talk.ProbeAsync(ep, cts.Token).ConfigureAwait(false);
             Dispatcher.UIThread.Post(() =>
             {
@@ -635,6 +635,20 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         {
             _logger.LogDebug(ex, "Two-way audio probe failed for {CameraId}", _camera.Id);
         }
+    }
+
+    private async Task<BackchannelEndpoint> ResolveBackchannelEndpointAsync(
+        CameraCredentials? creds, CancellationToken ct)
+    {
+        var resolved = await _endpoints
+            .ResolveAsync(_camera, OpenIPC.Viewer.Core.RemoteAccess.TunnelService.Rtsp, ct)
+            .ConfigureAwait(false);
+        var builder = new UriBuilder(_camera.RtspMainUri)
+        {
+            Host = resolved.Host,
+            Port = resolved.Port,
+        };
+        return new BackchannelEndpoint(builder.Uri, creds);
     }
 
     private void OnTalkChanged(object? sender, EventArgs e)

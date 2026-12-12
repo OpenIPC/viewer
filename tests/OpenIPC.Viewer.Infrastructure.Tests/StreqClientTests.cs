@@ -400,6 +400,87 @@ public class StreqClientTests
         Assert.Equal(403, ex.StatusCode);
     }
 
+    [Fact]
+    public async Task GetEventClip_returns_mp4_bytes()
+    {
+        var mp4 = new byte[] { 0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p' };
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/n1/events/nev_9/clip", req.RequestUri!.ToString());
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(mp4) };
+        });
+        var client = NewClient(handler, configured: true);
+
+        Assert.Equal(mp4, await client.GetEventClipAsync("n1", "nev_9", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SendNodeCommand_posts_camelCase_command_body()
+    {
+        string? sentBody = null;
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Post, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/n1/command", req.RequestUri!.ToString());
+            sentBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        });
+        var client = NewClient(handler, configured: true);
+
+        await client.SendNodeCommandAsync("n1", "NightModeOn", CancellationToken.None);
+
+        Assert.Equal("""{"command":"NightModeOn"}""", sentBody);
+    }
+
+    [Fact]
+    public async Task GetNodes_deserializes_agentVersion_and_lastEvent_with_sound_levels()
+    {
+        var handler = new StubHandler((_, _) => Json(HttpStatusCode.OK, """
+            [{
+                "id": "n1",
+                "kind": "Camera",
+                "networkId": "net_1",
+                "fabric": "Wireguard",
+                "overlayIp": "10.80.1.2",
+                "state": "Relayed",
+                "agentVersion": "0.3.5",
+                "lastEvent": {
+                    "id": "nev_snd",
+                    "kind": "sound",
+                    "startedAt": "2026-12-12T10:00:00Z",
+                    "endedAt": "2026-12-12T10:00:05Z",
+                    "labels": [],
+                    "hasSnapshot": false,
+                    "hasClip": true,
+                    "levelDb": -14.5,
+                    "thresholdDb": -35.0
+                }
+            }]
+            """));
+        var client = NewClient(handler, configured: true);
+
+        var nodes = await client.GetNodesAsync(null, CancellationToken.None);
+
+        Assert.Single(nodes);
+        Assert.Equal("0.3.5", nodes[0].AgentVersion);
+        Assert.NotNull(nodes[0].LastEvent);
+        Assert.Equal("sound", nodes[0].LastEvent!.Kind);
+        Assert.True(nodes[0].LastEvent!.HasClip);
+        Assert.Equal(-14.5, nodes[0].LastEvent!.LevelDb);
+        Assert.Equal(-35.0, nodes[0].LastEvent!.ThresholdDb);
+    }
+
+    [Fact]
+    public void StreqArchiveUrl_builds_http_range_bridge_url_and_rejects_traversal()
+    {
+        var token = new TunnelToken("tok_abc", new Uri("wss://relay.example.com/t/tok_abc"), "Archive", DateTimeOffset.UtcNow.AddMinutes(1));
+        var url = StreqArchiveUrl.Build(token, "/records/2026-12-12/clip 01.mp4");
+
+        Assert.Equal("https://relay.example.com/a/tok_abc/records/2026-12-12/clip%2001.mp4", url.ToString());
+        Assert.Throws<ArgumentException>(() => StreqArchiveUrl.Build(token, "/records/../etc/passwd"));
+    }
+
     private static StreqClient NewClient(StubHandler handler, bool configured)
     {
         var secrets = new InMemorySecretsStore();

@@ -184,7 +184,9 @@ public sealed record StreqNode(
     string? Hostname = null,
     DateTimeOffset? LastSeenAt = null,
     string? Name = null,
-    string? KeyFingerprint = null);
+    string? KeyFingerprint = null,
+    string? AgentVersion = null,
+    StreqNodeEvent? LastEvent = null);
 
 /// <summary>
 /// One entry of <c>GET /v1/devices</c>: a device the account owns or holds a live grant on, the
@@ -257,4 +259,56 @@ public sealed record StreqNodeEvent(
     DateTimeOffset StartedAt,
     DateTimeOffset? EndedAt,
     IReadOnlyList<string>? Labels,
-    bool HasSnapshot);
+    bool HasSnapshot,
+    bool HasClip = false,
+    double? LevelDb = null,
+    double? ThresholdDb = null);
+
+/// <summary>Body of <c>POST /v1/nodes/{id}/command</c> (e.g. NightModeOn, NightModeOff, EnableMotion, Restart, Reboot).</summary>
+public sealed record StreqNodeCommandRequest(string Command);
+
+/// <summary>
+/// Builds the HTTP Range bridge URL for SD-card archive playback (<c>Streq.Tunnel</c> T11)
+/// from a minted <see cref="TunnelToken"/> for the node's <c>Archive</c> service.
+/// </summary>
+public static class StreqArchiveUrl
+{
+    public static Uri Build(TunnelToken issued, string relativePath)
+    {
+        if (issued is null)
+            throw new ArgumentNullException(nameof(issued));
+        if (string.IsNullOrWhiteSpace(issued.Token))
+            throw new ArgumentException("Tunnel token is empty.", nameof(issued));
+        if (string.IsNullOrWhiteSpace(relativePath))
+            throw new ArgumentException("Archive relative path is empty.", nameof(relativePath));
+
+        var segments = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+            throw new ArgumentException("Archive relative path has no segments.", nameof(relativePath));
+
+        var encodedSegments = new string[segments.Length];
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (segments[i] is "." or "..")
+                throw new ArgumentException("Archive path cannot contain dot segments.", nameof(relativePath));
+            encodedSegments[i] = Uri.EscapeDataString(segments[i]);
+        }
+
+        var scheme = issued.Url.Scheme.ToLowerInvariant() switch
+        {
+            "wss" => "https",
+            "ws" => "http",
+            var s => s,
+        };
+        var baseUri = new UriBuilder(issued.Url)
+        {
+            Scheme = scheme,
+            Path = $"/a/{Uri.EscapeDataString(issued.Token)}/{string.Join("/", encodedSegments)}",
+            Query = string.Empty,
+            Fragment = string.Empty,
+        };
+        if ((scheme == "https" && baseUri.Port == 443) || (scheme == "http" && baseUri.Port == 80))
+            baseUri.Port = -1;
+        return baseUri.Uri;
+    }
+}
