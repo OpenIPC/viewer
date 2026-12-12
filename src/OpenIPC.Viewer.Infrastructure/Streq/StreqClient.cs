@@ -154,6 +154,28 @@ public sealed class StreqClient : IStreqClient
         return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
 
+    public async Task<byte[]> GetEventClipAsync(string nodeId, string eventId, CancellationToken ct)
+    {
+        using var resp = await SendRawAsync(
+            HttpMethod.Get,
+            $"nodes/{Uri.EscapeDataString(nodeId)}/events/{Uri.EscapeDataString(eventId)}/clip",
+            content: null, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw await BuildErrorAsync(resp, ct).ConfigureAwait(false);
+        return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task SendNodeCommandAsync(string nodeId, string command, CancellationToken ct)
+    {
+        using var resp = await SendRawAsync(
+            HttpMethod.Post,
+            $"nodes/{Uri.EscapeDataString(nodeId)}/command",
+            JsonContent.Create(new StreqNodeCommandRequest(command), options: WireJsonOptions),
+            ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw await BuildErrorAsync(resp, ct).ConfigureAwait(false);
+    }
+
     // For answers that are not a JSON body to parse (204s, a JPEG) — the caller reads the status.
     private async Task<HttpResponseMessage> SendRawAsync(
         HttpMethod method, string relativePath, HttpContent? content, CancellationToken ct)

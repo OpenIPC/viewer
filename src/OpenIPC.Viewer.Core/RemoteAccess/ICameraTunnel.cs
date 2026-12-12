@@ -18,6 +18,9 @@ public enum TunnelService
 
     /// <summary>SSH. The coordinator gives this to the device owner alone.</summary>
     Ssh,
+
+    /// <summary>SD-card archive HTTP Range playback through Streq.Tunnel (T11, verb: view).</summary>
+    Archive,
 }
 
 /// <summary>A local address that reaches a camera service through the cloud.</summary>
