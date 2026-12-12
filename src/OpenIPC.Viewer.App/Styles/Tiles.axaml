@@ -30,12 +30,14 @@
   <Style Selector="Grid.tile-host:pointerover Border.tile-focus-ring">
     <Setter Property="IsVisible" Value="True" />
   </Style>
-  <!-- Inset white ring stays distinct from the outer AccentBrush selection border in both themes. -->
+  <!-- Inset white ring with a dark outer shadow stays distinct from the outer AccentBrush
+       selection border and legible over Light theme (#e8eaed) and bright video frames. -->
   <Style Selector="Grid.tile-host:focus-visible Border.tile-focus-ring">
     <Setter Property="Margin" Value="2" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="BorderBrush" Value="White" />
     <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BoxShadow" Value="0 0 0 1 #B3000000" />
     <Setter Property="IsVisible" Value="True" />
   </Style>
 
