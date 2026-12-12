@@ -267,6 +267,20 @@ public sealed record StreqNodeEvent(
 /// <summary>Body of <c>POST /v1/nodes/{id}/command</c> (e.g. NightModeOn, NightModeOff, EnableMotion, Restart, Reboot).</summary>
 public sealed record StreqNodeCommandRequest(string Command);
 
+/// <summary>Response of <c>GET /v1/nodes/{id}/events/summary</c> (T9): bucketed event counts and offline spans.</summary>
+public sealed record StreqNodeEventSummary(
+    DateTimeOffset From,
+    DateTimeOffset To,
+    int BucketSec,
+    IReadOnlyList<StreqNodeEventBucket> Buckets,
+    IReadOnlyList<StreqOfflineSpan> Offline);
+
+/// <summary>One time bucket of <see cref="StreqNodeEventSummary"/>.</summary>
+public sealed record StreqNodeEventBucket(DateTimeOffset Start, int Motion, int Sound, int Found);
+
+/// <summary>One offline interval inside a <see cref="StreqNodeEventSummary"/> window.</summary>
+public sealed record StreqOfflineSpan(DateTimeOffset From, DateTimeOffset? To);
+
 /// <summary>
 /// Builds the HTTP Range bridge URL for SD-card archive playback (<c>Streq.Tunnel</c> T11)
 /// from a minted <see cref="TunnelToken"/> for the node's <c>Archive</c> service.

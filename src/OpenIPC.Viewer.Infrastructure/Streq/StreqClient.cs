@@ -143,6 +143,26 @@ public sealed class StreqClient : IStreqClient
         return await SendAsync<List<StreqNodeEvent>>(HttpMethod.Get, path, content: null, ct).ConfigureAwait(false);
     }
 
+    public Task<StreqNodeEventSummary> GetNodeEventsSummaryAsync(
+        string nodeId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int? bucketSec,
+        CancellationToken ct)
+    {
+        var parts = new List<string>(3);
+        if (from is { } f)
+            parts.Add("from=" + Uri.EscapeDataString(f.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        if (to is { } t)
+            parts.Add("to=" + Uri.EscapeDataString(t.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        if (bucketSec is { } b)
+            parts.Add("bucketSec=" + b.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var path = $"nodes/{Uri.EscapeDataString(nodeId)}/events/summary";
+        if (parts.Count > 0)
+            path += "?" + string.Join("&", parts);
+        return SendAsync<StreqNodeEventSummary>(HttpMethod.Get, path, content: null, ct);
+    }
+
     public async Task<byte[]> GetEventSnapshotAsync(string nodeId, string eventId, CancellationToken ct)
     {
         using var resp = await SendRawAsync(

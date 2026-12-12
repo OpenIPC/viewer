@@ -481,6 +481,43 @@ public class StreqClientTests
         Assert.Throws<ArgumentException>(() => StreqArchiveUrl.Build(token, "/records/../etc/passwd"));
     }
 
+    [Fact]
+    public async Task GetNodeEventsSummary_sends_query_and_deserializes_buckets_and_offline()
+    {
+        var from = new DateTimeOffset(2026, 12, 12, 0, 0, 0, TimeSpan.Zero);
+        var to = new DateTimeOffset(2026, 12, 13, 0, 0, 0, TimeSpan.Zero);
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Contains("/v1/nodes/n1/events/summary?", req.RequestUri!.AbsoluteUri);
+            Assert.Contains("bucketSec=3600", req.RequestUri!.AbsoluteUri);
+            return Json(HttpStatusCode.OK, """
+                {
+                    "from": "2026-12-12T00:00:00Z",
+                    "to": "2026-12-13T00:00:00Z",
+                    "bucketSec": 3600,
+                    "buckets": [
+                        { "start": "2026-12-12T00:00:00Z", "motion": 3, "sound": 1, "found": 2 }
+                    ],
+                    "offline": [
+                        { "from": "2026-12-12T02:00:00Z", "to": "2026-12-12T02:15:00Z" }
+                    ]
+                }
+                """);
+        });
+        var client = NewClient(handler, configured: true);
+
+        var summary = await client.GetNodeEventsSummaryAsync("n1", from, to, 3600, CancellationToken.None);
+
+        Assert.Equal(3600, summary.BucketSec);
+        Assert.Single(summary.Buckets);
+        Assert.Equal(3, summary.Buckets[0].Motion);
+        Assert.Equal(1, summary.Buckets[0].Sound);
+        Assert.Equal(2, summary.Buckets[0].Found);
+        Assert.Single(summary.Offline);
+        Assert.NotNull(summary.Offline[0].To);
+    }
+
     private static StreqClient NewClient(StubHandler handler, bool configured)
     {
         var secrets = new InMemorySecretsStore();
