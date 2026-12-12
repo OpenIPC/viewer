@@ -77,6 +77,7 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
     [ObservableProperty] private bool _isLoadingSnapshot;
     [ObservableProperty] private string? _snapshotMessage;
     [ObservableProperty] private string? _eventsMessage;
+    [ObservableProperty] private string? _summaryText;
 
     // Without a session the frame area already says "sign in"; the history saying it again adds nothing.
     [ObservableProperty] private bool _showEvents = true;
@@ -109,7 +110,7 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
         else
             SnapshotMessage = null;
 
-        await Task.WhenAll(LoadEventsAsync(ct), FindCameraAsync(ct)).ConfigureAwait(true);
+        await Task.WhenAll(LoadEventsAsync(ct), LoadSummaryAsync(ct), FindCameraAsync(ct)).ConfigureAwait(true);
     }
 
     partial void OnSelectedEventChanged(CloudAlertEventRow? value)
@@ -231,6 +232,37 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
         {
             _logger.LogInformation(ex, "Cloud events for {NodeId} unavailable", _alert.NodeId);
             EventsMessage = Describe(ex);
+        }
+    }
+
+    // T9: 7-day bucketed summary + offline count in one call. Silently skipped on older coordinators.
+    private async Task LoadSummaryAsync(CancellationToken ct)
+    {
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var summary = await _streq
+                .GetNodeEventsSummaryAsync(_alert.NodeId!, now.AddDays(-7), now, bucketSec: 3600, ct)
+                .ConfigureAwait(true);
+            var motion = summary.Buckets.Sum(b => b.Motion);
+            var sound = summary.Buckets.Sum(b => b.Sound);
+            var found = summary.Buckets.Sum(b => b.Found);
+            var text = string.Format(
+                CultureInfo.CurrentCulture,
+                Localizer.Instance["CloudAlert.Summary7dFormat"],
+                motion, sound, found);
+            if (summary.Offline.Count > 0)
+            {
+                text += string.Format(
+                    CultureInfo.CurrentCulture,
+                    Localizer.Instance["CloudAlert.SummaryOfflineFormat"],
+                    summary.Offline.Count);
+            }
+            SummaryText = text;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Cloud 7-day summary for {NodeId} unavailable", _alert.NodeId);
         }
     }
 

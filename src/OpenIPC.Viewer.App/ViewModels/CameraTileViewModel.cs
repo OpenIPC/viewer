@@ -115,6 +115,27 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
     [NotifyPropertyChangedFor(nameof(SourceAspect))]
     private SessionTelemetry? _telemetry;
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCloudLastEvent))]
+    private string? _cloudLastEventBadge;
+
+    public bool HasCloudLastEvent => !string.IsNullOrEmpty(CloudLastEventBadge);
+
+    /// <summary>Updates the tile's last cloud event badge from <c>GET /v1/nodes</c> (CLOUD-56).</summary>
+    public void SetCloudLastEvent(OpenIPC.Viewer.Core.Streq.StreqNodeEvent? ev)
+    {
+        if (ev is null)
+        {
+            CloudLastEventBadge = null;
+            return;
+        }
+        var local = ev.StartedAt.ToLocalTime();
+        var when = local.Date == DateTime.Today
+            ? local.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)
+            : local.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+        CloudLastEventBadge = $"{Dialogs.CloudAlertViewModel.DescribeEvent(ev)} · {when}";
+    }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ErrorDetail))]
     private string? _errorMessage;
 

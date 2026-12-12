@@ -58,6 +58,12 @@
         <StackPanel Spacing="12" IsVisible="{Binding ShowEvents}">
         <TextBlock Text="{Binding [CloudAlert.Recent], Source={x:Static svc:Localizer.Instance}}"
                    FontWeight="SemiBold" />
+        <TextBlock Text="{Binding SummaryText}"
+                   IsVisible="{Binding SummaryText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                   Foreground="{StaticResource TextTertiaryBrush}"
+                   FontFamily="{StaticResource FontMono}"
+                   FontSize="{StaticResource FontSizeSm}"
+                   TextWrapping="Wrap" />
         <TextBlock Text="{Binding EventsMessage}"
                    IsVisible="{Binding EventsMessage, Converter={x:Static ObjectConverters.IsNotNull}}"
                    Foreground="{StaticResource TextSecondaryBrush}"
