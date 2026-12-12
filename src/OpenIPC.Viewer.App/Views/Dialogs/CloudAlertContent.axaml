@@ -75,10 +75,20 @@
                            VerticalAlignment="Center" Margin="0,0,12,0" />
                 <TextBlock Grid.Column="1" Text="{Binding LabelsText}"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <Path Grid.Column="2" Classes="lucide" Data="{StaticResource IconImage}"
-                      IsVisible="{Binding HasSnapshot}"
-                      Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14"
-                      VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Path Classes="lucide" Data="{StaticResource IconVolume}"
+                        IsVisible="{Binding IsSound}"
+                        Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14"
+                        VerticalAlignment="Center" />
+                  <Path Classes="lucide" Data="{StaticResource IconVideo}"
+                        IsVisible="{Binding HasClip}"
+                        Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14"
+                        VerticalAlignment="Center" />
+                  <Path Classes="lucide" Data="{StaticResource IconImage}"
+                        IsVisible="{Binding HasSnapshot}"
+                        Stroke="{StaticResource TextSecondaryBrush}" Width="14" Height="14"
+                        VerticalAlignment="Center" />
+                </StackPanel>
               </Grid>
             </DataTemplate>
           </ListBox.ItemTemplate>
@@ -87,21 +97,36 @@
       </StackPanel>
     </ScrollViewer>
 
-    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8"
-                HorizontalAlignment="Right" Margin="0,16,0,0">
-      <Button Content="{Binding [CloudAlert.OpenCamera], Source={x:Static svc:Localizer.Instance}}"
-              Command="{Binding OpenCameraCommand}"
-              IsVisible="{Binding HasCamera}"
-              Padding="14,6" CornerRadius="6"
-              Background="{StaticResource AccentBrush}" Foreground="White" />
-      <Button Name="CloseButton"
-              Content="{Binding [Common.Close], Source={x:Static svc:Localizer.Instance}}"
-              Padding="14,6"
-              Background="Transparent"
-              BorderBrush="{StaticResource BorderMediumBrush}"
-              BorderThickness="1"
-              CornerRadius="6"
-              Foreground="{StaticResource TextPrimaryBrush}" />
+    <StackPanel Grid.Row="2" Spacing="6" Margin="0,16,0,0">
+      <TextBlock Text="{Binding ClipStatus}"
+                 IsVisible="{Binding ClipStatus, Converter={x:Static ObjectConverters.IsNotNull}}"
+                 Foreground="{StaticResource TextSecondaryBrush}"
+                 FontSize="{StaticResource FontSizeSm}"
+                 HorizontalAlignment="Right"
+                 TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button Content="{Binding [CloudAlert.PlayClip], Source={x:Static svc:Localizer.Instance}}"
+                Command="{Binding PlayClipCommand}"
+                IsVisible="{Binding HasSelectedClip}"
+                Padding="14,6" CornerRadius="6"
+                Background="Transparent"
+                BorderBrush="{StaticResource BorderMediumBrush}"
+                BorderThickness="1"
+                Foreground="{StaticResource TextPrimaryBrush}" />
+        <Button Content="{Binding [CloudAlert.OpenCamera], Source={x:Static svc:Localizer.Instance}}"
+                Command="{Binding OpenCameraCommand}"
+                IsVisible="{Binding HasCamera}"
+                Padding="14,6" CornerRadius="6"
+                Background="{StaticResource AccentBrush}" Foreground="White" />
+        <Button Name="CloseButton"
+                Content="{Binding [Common.Close], Source={x:Static svc:Localizer.Instance}}"
+                Padding="14,6"
+                Background="Transparent"
+                BorderBrush="{StaticResource BorderMediumBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                Foreground="{StaticResource TextPrimaryBrush}" />
+      </StackPanel>
     </StackPanel>
 
   </Grid>
