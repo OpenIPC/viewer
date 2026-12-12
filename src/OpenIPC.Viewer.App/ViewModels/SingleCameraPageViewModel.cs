@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reactive.Linq;
@@ -657,6 +658,70 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         return new BackchannelEndpoint(builder.Uri, creds);
     }
 
+    // --- Cloud SD-card archive playback via Streq.Tunnel HTTP Range bridge (T11) ---
+    private string? _cloudArchiveNodeId;
+    private int _cloudArchivePort;
+
+    [ObservableProperty] private bool _hasCloudArchive;
+    [ObservableProperty] private string _cloudArchivePath = "/records/";
+    [ObservableProperty] private string? _cloudArchiveStatus;
+    [ObservableProperty] private bool _isOpeningCloudArchive;
+
+    private async Task ProbeCloudArchiveAsync(CancellationToken ct)
+    {
+        if (_streq is null || _enrollment is null)
+            return;
+        try
+        {
+            var nodeId = await _enrollment.GetBoundNodeIdAsync(_camera.Id, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(nodeId))
+                return;
+            var nodes = await _streq.GetNodesAsync(networkId: null, ct).ConfigureAwait(false);
+            var node = nodes.FirstOrDefault(n => string.Equals(n.Id, nodeId, StringComparison.Ordinal));
+            var svc = node?.Capabilities?.Services.FirstOrDefault(
+                s => string.Equals(s.Kind, "Archive", StringComparison.OrdinalIgnoreCase));
+            if (svc is { Port: > 0 })
+            {
+                _cloudArchiveNodeId = nodeId;
+                _cloudArchivePort = svc.Port;
+                Dispatcher.UIThread.Post(() => HasCloudArchive = true);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Cloud SD archive capability probe failed for {CameraId}", _camera.Id);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenCloudArchiveAsync()
+    {
+        if (_streq is null || string.IsNullOrWhiteSpace(_cloudArchiveNodeId) || _cloudArchivePort <= 0 || IsOpeningCloudArchive)
+            return;
+
+        IsOpeningCloudArchive = true;
+        CloudArchiveStatus = Localizer.Instance["CameraPage.CloudArchive.Opening"];
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var issued = await _streq
+                .GetTunnelTokenAsync(_cloudArchiveNodeId, _cloudArchivePort, cts.Token)
+                .ConfigureAwait(true);
+            var url = OpenIPC.Viewer.Core.Streq.StreqArchiveUrl.Build(issued, CloudArchivePath);
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+            CloudArchiveStatus = null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Opening cloud SD archive failed for {CameraId}", _camera.Id);
+            CloudArchiveStatus = Localizer.Instance["CameraPage.CloudArchive.Failed"];
+        }
+        finally
+        {
+            IsOpeningCloudArchive = false;
+        }
+    }
+
     private void OnTalkChanged(object? sender, EventArgs e)
         => Dispatcher.UIThread.Post(() => IsTalking = _talk.IsTalking);
 
@@ -1024,6 +1089,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
             // Capability probe in the background — must not block activation.
             _ = ProbeTwoWayAudioAsync(creds, ct);
+            _ = ProbeCloudArchiveAsync(ct);
 
             await LoadActionsAsync(ct).ConfigureAwait(true);
         }
