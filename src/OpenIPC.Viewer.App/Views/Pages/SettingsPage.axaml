@@ -1291,6 +1291,9 @@
                                     <MenuItem Header="{Binding [Settings.Streq.Bulk.Connect], Source={x:Static svc:Localizer.Instance}}"
                                               IsVisible="{Binding IsLanOnly}"
                                               Command="{Binding ToggleConnectCommand}" />
+                                    <MenuItem Header="{Binding [Settings.Streq.Cam.EnableMotion], Source={x:Static svc:Localizer.Instance}}"
+                                              IsVisible="{Binding IsCloud}"
+                                              Command="{Binding EnableMotionCommand}" />
                                     <MenuItem Header="{Binding [Settings.Streq.Cam.ChangeNode], Source={x:Static svc:Localizer.Instance}}"
                                               IsVisible="{Binding IsBound}"
                                               Command="{Binding ToggleConnectCommand}" />

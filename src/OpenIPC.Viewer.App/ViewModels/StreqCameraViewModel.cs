@@ -64,6 +64,7 @@ public sealed partial class StreqCameraViewModel : ObservableObject
 {
     private readonly IRemoteAccessEnrollment _enrollment;
     private readonly IStreqCameraHost _host;
+    private readonly IStreqClient? _streq;
     private readonly CameraId _cameraId;
     private readonly string _cameraHost;
 
@@ -140,10 +141,15 @@ public sealed partial class StreqCameraViewModel : ObservableObject
         CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.Cam.ConnectTitleFormat"], Name);
 
     public StreqCameraViewModel(
-        Camera camera, string? boundNodeId, IRemoteAccessEnrollment enrollment, IStreqCameraHost host)
+        Camera camera,
+        string? boundNodeId,
+        IRemoteAccessEnrollment enrollment,
+        IStreqCameraHost host,
+        IStreqClient? streq = null)
     {
         _enrollment = enrollment;
         _host = host;
+        _streq = streq;
         _cameraId = camera.Id;
         _cameraHost = camera.Host;
         Name = camera.Name;
@@ -329,6 +335,25 @@ public sealed partial class StreqCameraViewModel : ObservableObject
             MintedTokenExpiry = string.Format(
                 CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.Cam.TokenExpiresFormat"],
                 token.ExpiresAt.ToLocalTime());
+        }
+        catch (Exception ex)
+        {
+            Status = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message);
+        }
+        finally { IsBusy = false; }
+    }
+
+    // CLOUD-72: queue EnableMotion one-shot directive so majestic's detector turns on without opening the web UI.
+    [RelayCommand]
+    private async Task EnableMotionAsync()
+    {
+        if (_streq is null || !IsBound) return;
+        IsBusy = true;
+        Status = null;
+        try
+        {
+            await _streq.SendNodeCommandAsync(NodeId, "EnableMotion", CancellationToken.None).ConfigureAwait(true);
+            Status = Localizer.Instance["Settings.Streq.Cam.EnableMotionQueued"];
         }
         catch (Exception ex)
         {

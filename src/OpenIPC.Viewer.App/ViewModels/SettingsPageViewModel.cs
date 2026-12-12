@@ -633,7 +633,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         foreach (var cam in cameras)
         {
             var nodeId = await _enrollment.GetBoundNodeIdAsync(cam.Id, CancellationToken.None).ConfigureAwait(true);
-            var row = new StreqCameraViewModel(cam, nodeId, _enrollment, this);
+            var row = new StreqCameraViewModel(cam, nodeId, _enrollment, this, _streq);
             row.PropertyChanged += OnStreqRowPropertyChanged;
             StreqCameras.Add(row);
         }
