@@ -105,6 +105,20 @@ jobs:
         run: |
           Compress-Archive -Path publish/${{ matrix.rid }}/* -DestinationPath openipc-viewer-${{ matrix.rid }}.zip
 
+      # Setup .exe next to the portable zip (tools/windows-installer.iss). Inno Setup is on the
+      # Windows runner image; install it only if a future image drops it. Named without "win-x64"
+      # on purpose: the in-app updater picks Windows assets by that token and keeps offering the zip.
+      - name: Package (installer)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') }
+                 else { (Get-Item publish/${{ matrix.rid }}/OpenIPC.Viewer.Desktop.exe).VersionInfo.ProductVersion }
+          & $iscc /Qp "/DAppVersion=$ver" "/DSourceDir=$PWD\publish\${{ matrix.rid }}" "/DOutputDir=$PWD" tools/windows-installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Package (tar.gz)
         if: matrix.archive == 'tar.gz'
         run: |
@@ -115,7 +129,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openipc-viewer-${{ matrix.rid }}
-          path: openipc-viewer-${{ matrix.rid }}.*
+          path: |
+            openipc-viewer-${{ matrix.rid }}.*
+            openipc-viewer-setup-*.exe
           if-no-files-found: error
 
   android:

@@ -135,11 +135,13 @@ Built with .NET 9 / 10 and Avalonia 12.
 
 Pre-built **standalone** binaries are attached to each
 [GitHub release](https://github.com/OpenIPC/viewer/releases). No
-installer is required for the beta — download, extract, run:
+installer is required for the beta — download, extract, run (Windows also has
+an optional setup `.exe`):
 
 | OS | Asset | Run |
 |---|---|---|
 | Windows x64 | `openipc-viewer-win-x64.zip` | extract, run `OpenIPC.Viewer.Desktop.exe` (accept the SmartScreen prompt — builds are unsigned for now) |
+| Windows x64 (installer) | `openipc-viewer-setup-x64.exe` | run it: installs per user (no admin prompt), adds Start menu / Add-Remove Programs entries; the update strip still offers the zip |
 | Linux x64 | `openipc-viewer-linux-x64.tar.gz` | extract, `chmod +x`, run `./OpenIPC.Viewer.Desktop` |
 | macOS arm64 | `openipc-viewer-osx-arm64.tar.gz` | extract, right-click the app → *Open* (Gatekeeper blocks unsigned builds on first launch) |
 | Android arm64 | `org.openipc.viewer-Signed.apk` | sideload on Android 7.0+ phones & 64-bit tablets/TVs (not on Google Play yet) |
@@ -152,7 +154,7 @@ of the window offers it: *Download* saves the archive for your platform into
 Downloads (hash-checked), and you unpack it in place of the old folder — your
 cameras and settings live in the user data folder, not next to the app. On
 Android the APK opens in the browser. Turn the check off in *Settings → About*.
-Native installers may come in a later release.
+Installers for the other desktop platforms and a self-replacing update may come in a later release.
 
 ### Runtime requirements
 
