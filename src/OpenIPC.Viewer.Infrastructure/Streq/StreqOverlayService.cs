@@ -169,19 +169,29 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             if (!IsCurrentGeneration(gen))
                 return false;
 
+            // Optional STUN discovery is bounded separately so a socket bind error or TURN
+            // timeout never blocks starting the working hub-routed WireGuard overlay.
             var listenPort = 0;
             if (_p2p is not null && _hub is not null)
             {
-                listenPort = StunCandidateGatherer.AllocateFreeUdpPort();
+                using var discoveryCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                discoveryCts.CancelAfter(TimeSpan.FromSeconds(4));
                 try
                 {
-                    var turn = await _streq.GetTurnCredentialsAsync(ct).ConfigureAwait(false);
+                    var candidatePort = StunCandidateGatherer.AllocateFreeUdpPort();
+                    listenPort = candidatePort;
+                    var turn = await _streq.GetTurnCredentialsAsync(discoveryCts.Token).ConfigureAwait(false);
                     if (turn.Uris.Count > 0)
-                        await _p2p.PrimeAsync(turn.Uris, listenPort, ct).ConfigureAwait(false);
+                        await _p2p.PrimeAsync(turn.Uris, candidatePort, discoveryCts.Token).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    _logger.LogDebug(ex, "STUN priming skipped; P2P will advertise host candidates only.");
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    listenPort = 0;
+                    _logger.LogDebug(ex, "Optional P2P STUN priming skipped; starting hub-routed overlay with OS port.");
                 }
             }
 
@@ -189,6 +199,13 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
                 return false;
 
             var started = _tunnel.TryStart(privateKey, enrolled.Join, listenPort: listenPort);
+            if (!started && listenPort > 0)
+            {
+                // If the pre-allocated UDP port was claimed between allocation and WireGuard bind,
+                // fall back to an OS-assigned port so the hub-routed overlay still comes up.
+                listenPort = 0;
+                started = _tunnel.TryStart(privateKey, enrolled.Join, listenPort: 0);
+            }
             if (!started)
                 return false;
 
@@ -204,11 +221,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             }
 
             if (_p2p is not null && _hub is not null && !string.IsNullOrWhiteSpace(enrolled.NodeId))
-            {
-                var serverUrl = await _secrets.GetAsync(StreqSecretKeys.ServerUrl, ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(serverUrl) && IsCurrentGeneration(gen))
-                    StartP2pHubInBackground(serverUrl!, enrolled.NodeId, listenPort, sessionToken);
-            }
+                StartP2pHubInBackground(enrolled.NodeId, listenPort, sessionToken);
 
             _logger.LogInformation(
                 "Direct overlay ready as node {NodeId} ({OverlayIp}).",
@@ -265,23 +278,52 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         _tunnel.Stop();
     }
 
-    private void StartP2pHubInBackground(string serverUrl, string nodeId, int listenPort, CancellationToken sessionToken)
+    private void StartP2pHubInBackground(string nodeId, int listenPort, CancellationToken sessionToken)
     {
         _ = RunAsync();
 
         async Task RunAsync()
         {
-            try
+            var backoff = TimeSpan.FromSeconds(2);
+            while (!sessionToken.IsCancellationRequested)
             {
-                await _hub!.RunAsync(serverUrl, nodeId, listenPort, sessionToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Sign-out or disposal cancelled the P2P hub loop.
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "P2P hub loop failed; overlay remains on hub relay.");
+                string? serverUrl;
+                string? bearer;
+                try
+                {
+                    serverUrl = await _secrets.GetAsync(StreqSecretKeys.ServerUrl, sessionToken).ConfigureAwait(false);
+                    bearer = await _secrets.GetAsync(StreqSecretKeys.Bearer, sessionToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not read coordinator URL for P2P hub; retrying in {Seconds}s.", backoff.TotalSeconds);
+                    try { await Task.Delay(backoff, sessionToken).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { return; }
+                    backoff = TimeSpan.FromSeconds(Math.Min(backoff.TotalSeconds * 2, 30));
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(serverUrl))
+                    return;
+
+                try
+                {
+                    await _hub!.RunAsync(serverUrl!, bearer, nodeId, listenPort, sessionToken).ConfigureAwait(false);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "P2P hub loop failed; overlay remains on hub relay.");
+                    return;
+                }
             }
         }
     }

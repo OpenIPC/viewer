@@ -2,6 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -41,6 +43,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     private readonly ConcurrentDictionary<string, TunnelEndpoint> _forwards = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private int _handle;
+    private long _sessionEpoch;
     private int _listenPort;
     private bool _disposed;
 
@@ -71,6 +74,15 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         {
             lock (_gate)
                 return !_disposed && _handle > 0;
+        }
+    }
+
+    public long SessionEpoch
+    {
+        get
+        {
+            lock (_gate)
+                return _sessionEpoch;
         }
     }
 
@@ -116,6 +128,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
                     return false;
                 }
                 _handle = h;
+                _sessionEpoch++;
                 _listenPort = listenPort > 0 ? listenPort : 0;
                 _logger.LogInformation("Userspace WireGuard overlay up at {OverlayIp}.", join.OverlayIp);
                 return true;
@@ -212,9 +225,42 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         }
     }
 
-    public bool TrySetDirectPeer(string peerPublicKeyBase64, string peerOverlayIp, string endpoint)
+    public bool TryStagePeerProbe(long expectedEpoch, string peerPublicKeyBase64, string endpoint)
     {
-        if (string.IsNullOrWhiteSpace(peerOverlayIp) || string.IsNullOrWhiteSpace(endpoint))
+        if (!TryParseCanonicalEndpoint(endpoint, out var canonicalEndpoint))
+            return false;
+
+        string pubHex;
+        try { pubHex = Base64KeyToHex(peerPublicKeyBase64, nameof(peerPublicKeyBase64)); }
+        catch (ArgumentException) { return false; }
+
+        // Stage the peer with an aggressive 1s keepalive and NO allowed_ip so wireguard-go sends
+        // an authenticated handshake initiation to the candidate without stealing the /32 route
+        // from the working hub path.
+        var uapi = new StringBuilder(144)
+            .Append("public_key=").Append(pubHex).Append('\n')
+            .Append("endpoint=").Append(canonicalEndpoint).Append('\n')
+            .Append("replace_allowed_ips=true\n")
+            .Append("persistent_keepalive_interval=1\n")
+            .ToString();
+
+        lock (_gate)
+        {
+            if (_disposed || _handle <= 0 || _sessionEpoch != expectedEpoch)
+                return false;
+            try
+            {
+                return _native.IpcSet(_handle, uapi) > 0;
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+    }
+
+    public bool TrySetDirectPeer(long expectedEpoch, string peerPublicKeyBase64, string peerOverlayIp, string endpoint)
+    {
+        if (!TryParseCanonicalEndpoint(endpoint, out var canonicalEndpoint)
+            || !TryParseCanonicalIpv4(peerOverlayIp, out var canonicalIp))
             return false;
 
         string pubHex;
@@ -223,15 +269,15 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
 
         var uapi = new StringBuilder(160)
             .Append("public_key=").Append(pubHex).Append('\n')
-            .Append("endpoint=").Append(endpoint.Trim()).Append('\n')
+            .Append("endpoint=").Append(canonicalEndpoint).Append('\n')
             .Append("replace_allowed_ips=true\n")
-            .Append("allowed_ip=").Append(peerOverlayIp.Trim()).Append("/32\n")
+            .Append("allowed_ip=").Append(canonicalIp).Append("/32\n")
             .Append("persistent_keepalive_interval=25\n")
             .ToString();
 
         lock (_gate)
         {
-            if (_disposed || _handle <= 0)
+            if (_disposed || _handle <= 0 || _sessionEpoch != expectedEpoch)
                 return false;
             try
             {
@@ -242,7 +288,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         }
     }
 
-    public bool TryRemovePeer(string peerPublicKeyBase64)
+    public bool TryRemovePeer(long expectedEpoch, string peerPublicKeyBase64)
     {
         string pubHex;
         try { pubHex = Base64KeyToHex(peerPublicKeyBase64, nameof(peerPublicKeyBase64)); }
@@ -251,7 +297,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         var uapi = $"public_key={pubHex}\nremove=true\n";
         lock (_gate)
         {
-            if (_disposed || _handle <= 0)
+            if (_disposed || _handle <= 0 || _sessionEpoch != expectedEpoch)
                 return false;
             try
             {
@@ -262,7 +308,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         }
     }
 
-    public OverlayPeerHandshake? TryGetPeerHandshake(string peerPublicKeyBase64)
+    public OverlayPeerHandshake? TryGetPeerHandshake(long expectedEpoch, string peerPublicKeyBase64)
     {
         string pubHex;
         try { pubHex = Base64KeyToHex(peerPublicKeyBase64, nameof(peerPublicKeyBase64)); }
@@ -270,7 +316,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
 
         lock (_gate)
         {
-            if (_disposed || _handle <= 0)
+            if (_disposed || _handle <= 0 || _sessionEpoch != expectedEpoch)
                 return null;
             try
             {
@@ -283,6 +329,38 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             catch (DllNotFoundException) { return null; }
             catch (EntryPointNotFoundException) { return null; }
         }
+    }
+
+    internal static bool TryParseCanonicalEndpoint(string? raw, out string canonical)
+    {
+        canonical = "";
+        if (string.IsNullOrWhiteSpace(raw) || ContainsControlChars(raw))
+            return false;
+        if (!IPEndPoint.TryParse(raw.Trim(), out var ep) || ep.Port is <= 0 or > 65535)
+            return false;
+        canonical = ep.ToString();
+        return true;
+    }
+
+    internal static bool TryParseCanonicalIpv4(string? raw, out string canonical)
+    {
+        canonical = "";
+        if (string.IsNullOrWhiteSpace(raw) || ContainsControlChars(raw))
+            return false;
+        if (!IPAddress.TryParse(raw.Trim(), out var ip) || ip.AddressFamily != AddressFamily.InterNetwork)
+            return false;
+        canonical = ip.ToString();
+        return true;
+    }
+
+    private static bool ContainsControlChars(string s)
+    {
+        foreach (var ch in s)
+        {
+            if (char.IsControl(ch))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Formats a standard WireGuard UAPI <c>set=1</c> configuration from join material.</summary>
@@ -371,8 +449,10 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     private void StopLocked()
     {
         _forwards.Clear();
+        _listenPort = 0;
         if (_handle > 0)
         {
+            _sessionEpoch++;
             try { _native.Close(_handle); }
             catch (DllNotFoundException) { }
             _handle = 0;
