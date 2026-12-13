@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -13,6 +15,7 @@ namespace OpenIPC.Viewer.Infrastructure.Streq;
 
 internal interface INativeOverlayLibrary
 {
+    bool IsAvailable { get; }
     int Open(string uapiConfig, string localIp, int mtu);
     int ForwardTcp(int handle, string targetIp, int targetPort);
     int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs);
@@ -52,6 +55,12 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         _native = native;
         _probeTimeoutMs = probeTimeoutMs > 0 ? probeTimeoutMs : DefaultProbeTimeoutMs;
     }
+
+    /// <summary>
+    /// True when the native <c>streq_wg</c> shared library can be resolved and loaded on this host.
+    /// Checked before generating keys or contacting the coordinator for self-enrollment.
+    /// </summary>
+    public bool IsNativeAvailable => _native.IsAvailable;
 
     public bool IsUp
     {
@@ -261,6 +270,16 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         return Convert.ToHexString(raw).ToLowerInvariant();
     }
 
+    /// <summary>Tears down the active native overlay handle without disposing this instance.</summary>
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            StopLocked();
+        }
+    }
+
     private void StopLocked()
     {
         _forwards.Clear();
@@ -285,6 +304,21 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
     private sealed class PInvokeNativeOverlayLibrary : INativeOverlayLibrary
     {
         internal static readonly PInvokeNativeOverlayLibrary Instance = new();
+        private static readonly Lazy<bool> Available = new(ProbeLibraryAvailable);
+
+        static PInvokeNativeOverlayLibrary()
+        {
+            try
+            {
+                NativeLibrary.SetDllImportResolver(typeof(NativeOverlayTunnel).Assembly, ResolveLibrary);
+            }
+            catch (InvalidOperationException)
+            {
+                // Another component already registered a resolver for this assembly.
+            }
+        }
+
+        public bool IsAvailable => Available.Value;
 
         public int Open(string uapiConfig, string localIp, int mtu) =>
             NativeMethods.streq_wg_open(uapiConfig, localIp, mtu);
@@ -297,6 +331,68 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 
         public void Close(int handle) =>
             NativeMethods.streq_wg_close(handle);
+
+        private static bool ProbeLibraryAvailable()
+        {
+            var handle = ResolveLibrary(LibraryName, typeof(NativeOverlayTunnel).Assembly, null);
+            if (handle == IntPtr.Zero)
+                return false;
+            NativeLibrary.Free(handle);
+            return true;
+        }
+
+        internal static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+        {
+            if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
+                return IntPtr.Zero;
+
+            foreach (var candidate in CandidatePaths(AppContext.BaseDirectory))
+            {
+                if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var direct))
+                    return direct;
+            }
+
+            return NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var fallback)
+                ? fallback
+                : IntPtr.Zero;
+        }
+
+        internal static IEnumerable<string> CandidatePaths(string baseDirectory)
+        {
+            if (string.IsNullOrWhiteSpace(baseDirectory))
+                yield break;
+
+            var fileName = OperatingSystem.IsWindows()
+                ? "streq_wg.dll"
+                : OperatingSystem.IsMacOS()
+                    ? "libstreq_wg.dylib"
+                    : "libstreq_wg.so";
+
+            var rid = CurrentRid();
+            if (rid is not null)
+                yield return Path.Combine(baseDirectory, "runtimes", rid, "native", fileName);
+
+            yield return Path.Combine(baseDirectory, fileName);
+        }
+
+        private static string? CurrentRid()
+        {
+            var arch = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => "x64",
+                Architecture.Arm64 => "arm64",
+                Architecture.Arm => "arm",
+                _ => null,
+            };
+            if (arch is null)
+                return null;
+
+            if (OperatingSystem.IsWindows()) return $"win-{arch}";
+            if (OperatingSystem.IsAndroid()) return $"android-{arch}";
+            if (OperatingSystem.IsLinux()) return $"linux-{arch}";
+            if (OperatingSystem.IsMacOS()) return $"osx-{arch}";
+            return null;
+        }
     }
 
     private static class NativeMethods

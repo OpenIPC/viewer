@@ -78,3 +78,30 @@ public interface IOverlayTunnel
     /// </summary>
     Task<TunnelEndpoint?> OpenTcpForwardAsync(string overlayIp, int port, CancellationToken ct);
 }
+
+/// <summary>
+/// Manages the lifecycle of this install's userspace WireGuard overlay node (Stream D / CLOUD-27):
+/// self-enrolling via <c>POST /v1/nodes/self</c>, starting the native tunnel when signed in, and
+/// tearing it down on sign-out.
+/// </summary>
+public interface IOverlayTunnelController
+{
+    /// <summary>True while the local userspace overlay tunnel is connected.</summary>
+    bool IsUp { get; }
+
+    /// <summary>
+    /// Ensures this install is self-enrolled and the userspace WireGuard tunnel is started.
+    /// Returns <c>false</c> (without throwing) when signed out, when the native library is not
+    /// bundled, or when the coordinator is unreachable.
+    /// </summary>
+    Task<bool> EnsureStartedAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Starts the overlay in the background, observing and logging any failure so callers never
+    /// produce unobserved task exceptions.
+    /// </summary>
+    void StartInBackground();
+
+    /// <summary>Tears down the active userspace WireGuard tunnel (e.g. on sign-out).</summary>
+    void Stop();
+}
