@@ -350,7 +350,7 @@ jobs:
         run: dotnet restore src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj
 
       - name: Build (Release, warnings as errors)
-        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true
+        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true
 
       # versionCode must grow monotonically or Android refuses to install the
       # new APK over the old one ("app already installed"). Derived from the
