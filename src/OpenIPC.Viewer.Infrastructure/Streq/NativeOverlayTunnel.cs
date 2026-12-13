@@ -261,6 +261,16 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         return Convert.ToHexString(raw).ToLowerInvariant();
     }
 
+    /// <summary>Tears down the active native overlay handle without disposing this instance.</summary>
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            StopLocked();
+        }
+    }
+
     private void StopLocked()
     {
         _forwards.Clear();

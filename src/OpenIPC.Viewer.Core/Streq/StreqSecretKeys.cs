@@ -31,6 +31,16 @@ public static class StreqSecretKeys
     /// <summary>The endpoint the distributor handed out for <see cref="PushConnection"/>.</summary>
     public const string PushEndpoint = "streq:push:endpoint";
 
+    /// <summary>
+    /// Base64-encoded 32-byte WireGuard X25519 private key for this install's userspace overlay node
+    /// (Stream D / CLOUD-27). Generated once per install; the public half is sent to
+    /// <c>POST /v1/nodes/self</c>.
+    /// </summary>
+    public const string OverlayPrivateKey = "streq:overlay:privateKey";
+
+    /// <summary>Node id assigned to this viewer install by <c>POST /v1/nodes/self</c>.</summary>
+    public const string OverlayNodeId = "streq:overlay:nodeId";
+
     /// <summary>Per-camera cloud node id, formatted via <see cref="CloudNodeId"/>.</summary>
     public static string CloudNodeId(string cameraId) => $"cam:{cameraId}:cloud:nodeId";
 

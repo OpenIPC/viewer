@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenIPC.Viewer.Core.Platform;
+using OpenIPC.Viewer.Core.RemoteAccess;
 using OpenIPC.Viewer.Core.Streq;
 
 namespace OpenIPC.Viewer.App.Services;
@@ -63,17 +64,20 @@ public sealed class StreqSignIn
     private readonly ISecretsStore _secrets;
     private readonly CloudCameraSyncService _cloudCameras;
     private readonly IStreqPush _push;
+    private readonly IOverlayTunnelController? _overlay;
 
     public StreqSignIn(
         IStreqClient streq,
         ISecretsStore secrets,
         CloudCameraSyncService cloudCameras,
-        IStreqPush push)
+        IStreqPush push,
+        IOverlayTunnelController? overlay = null)
     {
         _push = push ?? throw new ArgumentNullException(nameof(push));
         _streq = streq ?? throw new ArgumentNullException(nameof(streq));
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _cloudCameras = cloudCameras ?? throw new ArgumentNullException(nameof(cloudCameras));
+        _overlay = overlay;
     }
 
     /// <summary>
@@ -256,7 +260,9 @@ public sealed class StreqSignIn
     /// </summary>
     public async Task ForgetAsync(CancellationToken ct)
     {
+        _overlay?.Stop();
         await _secrets.RemoveAsync(StreqSecretKeys.Bearer, ct).ConfigureAwait(true);
+        await _secrets.RemoveAsync(StreqSecretKeys.OverlayNodeId, ct).ConfigureAwait(true);
 
         // The cameras the sync brought in belong to the account too. Left behind, they would greet
         // whoever signs in next on this install with somebody else's list.
@@ -274,6 +280,10 @@ public sealed class StreqSignIn
 
         // And alerts: the address this phone already has goes to the account that just signed in.
         await _push.SyncAsync(ct).ConfigureAwait(true);
+
+        // Bring up the userspace WireGuard overlay in the background so sign-in stays snappy.
+        if (_overlay is not null)
+            _ = _overlay.EnsureStartedAsync(CancellationToken.None);
     }
 
     private static StreqSignInResult SignedIn(IssuedSession session, string? typedEmail) =>
