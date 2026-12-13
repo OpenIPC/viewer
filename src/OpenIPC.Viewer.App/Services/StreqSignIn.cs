@@ -262,7 +262,18 @@ public sealed class StreqSignIn
     {
         _overlay?.Stop();
         await _secrets.RemoveAsync(StreqSecretKeys.Bearer, ct).ConfigureAwait(true);
-        await _secrets.RemoveAsync(StreqSecretKeys.OverlayNodeId, ct).ConfigureAwait(true);
+
+        // Best-effort cleanup of optional overlay metadata: a failure here must never block
+        // removing the outgoing account's imported cameras.
+        try
+        {
+            await _secrets.RemoveAsync(StreqSecretKeys.OverlayNodeId, ct).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Swallow non-cancellation errors so camera cleanup below always runs.
+            _ = ex;
+        }
 
         // The cameras the sync brought in belong to the account too. Left behind, they would greet
         // whoever signs in next on this install with somebody else's list.
@@ -282,8 +293,7 @@ public sealed class StreqSignIn
         await _push.SyncAsync(ct).ConfigureAwait(true);
 
         // Bring up the userspace WireGuard overlay in the background so sign-in stays snappy.
-        if (_overlay is not null)
-            _ = _overlay.EnsureStartedAsync(CancellationToken.None);
+        _overlay?.StartInBackground();
     }
 
     private static StreqSignInResult SignedIn(IssuedSession session, string? typedEmail) =>

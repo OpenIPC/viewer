@@ -159,8 +159,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
         // Stream D (CLOUD-27/28): bring up the userspace WireGuard overlay when signed in (no-op
         // when signed out or when the native streq_wg library is not bundled).
-        if (overlay is not null)
-            _ = overlay.EnsureStartedAsync(CancellationToken.None);
+        overlay?.StartInBackground();
     }
 
     private readonly CloudAlertService _cloudAlerts;

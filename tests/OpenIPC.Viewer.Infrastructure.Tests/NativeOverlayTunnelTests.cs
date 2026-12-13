@@ -139,6 +139,7 @@ public sealed class NativeOverlayTunnelTests
     {
         private int _nextHandle = 1;
 
+        public bool IsAvailable { get; init; } = true;
         public Func<Exception>? ThrowOnOpen { get; init; }
         public Func<int, string, int, int, int>? ProbeHandler { get; init; }
         public int ForwardPort { get; init; } = 49152;

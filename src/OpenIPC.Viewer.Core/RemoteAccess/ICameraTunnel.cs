@@ -96,6 +96,12 @@ public interface IOverlayTunnelController
     /// </summary>
     Task<bool> EnsureStartedAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Starts the overlay in the background, observing and logging any failure so callers never
+    /// produce unobserved task exceptions.
+    /// </summary>
+    void StartInBackground();
+
     /// <summary>Tears down the active userspace WireGuard tunnel (e.g. on sign-out).</summary>
     void Stop();
 }

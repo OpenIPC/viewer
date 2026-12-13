@@ -22,7 +22,13 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
     private readonly ILogger<StreqOverlayService> _logger;
     private readonly Func<string> _hostname;
     private readonly Func<string> _nodeKind;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private readonly object _stateLock = new();
+    private CancellationTokenSource _sessionCts = new();
+    private long _generation = 1;
+    private long _activeGeneration;
+    private Task<bool>? _inFlight;
+    private long _inFlightGeneration;
     private bool _disposed;
 
     public StreqOverlayService(
@@ -41,49 +47,100 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         _nodeKind = nodeKind ?? (() => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? "App" : "Desktop");
     }
 
-    public bool IsUp => _tunnel.IsUp;
-
-    public async Task<bool> EnsureStartedAsync(CancellationToken ct)
+    public bool IsUp
     {
-        if (_disposed)
-            return false;
+        get
+        {
+            lock (_stateLock)
+                return !_disposed && _activeGeneration == _generation && _tunnel.IsUp;
+        }
+    }
 
-        if (_tunnel.IsUp)
-            return true;
+    public void StartInBackground()
+    {
+        _ = RunBackgroundAsync();
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        async Task RunBackgroundAsync()
+        {
+            try
+            {
+                await EnsureStartedAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Sign-out or shutdown cancelled the background start.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Background overlay startup failed; continuing over cloud tunnel/relay.");
+            }
+        }
+    }
+
+    public Task<bool> EnsureStartedAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        if (!_tunnel.IsNativeAvailable)
+            return Task.FromResult(false);
+
+        Task<bool> task;
+        lock (_stateLock)
         {
             if (_disposed)
-                return false;
-            if (_tunnel.IsUp)
-                return true;
+                return Task.FromResult(false);
 
+            if (_activeGeneration == _generation && _tunnel.IsUp)
+                return Task.FromResult(true);
+
+            if (_inFlight is not null && _inFlightGeneration == _generation)
+            {
+                task = _inFlight;
+            }
+            else
+            {
+                var gen = _generation;
+                var sessionToken = _sessionCts.Token;
+                task = StartCoreAsync(gen, sessionToken, ct);
+                _inFlight = task;
+                _inFlightGeneration = gen;
+            }
+        }
+
+        return ct.CanBeCanceled ? task.WaitAsync(ct) : task;
+    }
+
+    private async Task<bool> StartCoreAsync(long gen, CancellationToken sessionToken, CancellationToken callerCt)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionToken, callerCt);
+        var ct = linked.Token;
+
+        try
+        {
             var bearer = await _secrets.GetAsync(StreqSecretKeys.Bearer, ct).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(bearer))
                 return false;
 
+            if (!IsCurrentGeneration(gen))
+                return false;
+
             var (privateKey, publicKey) = await LoadOrCreateKeyPairAsync(ct).ConfigureAwait(false);
 
-            StreqEnrollResponse enrolled;
-            try
-            {
-                enrolled = await _streq.SelfEnrollAsync(
-                    new StreqSelfEnrollRequest(
-                        DevicePublicKey: publicKey,
-                        Kind: _nodeKind(),
-                        Hostname: _hostname(),
-                        Services: []),
-                    ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogDebug(ex, "Self-enroll for direct overlay failed; continuing over cloud tunnel/relay.");
+            if (!IsCurrentGeneration(gen))
                 return false;
-            }
 
-            if (!string.IsNullOrWhiteSpace(enrolled.NodeId))
-                await _secrets.SetAsync(StreqSecretKeys.OverlayNodeId, enrolled.NodeId, ct).ConfigureAwait(false);
+            var enrolled = await _streq.SelfEnrollAsync(
+                new StreqSelfEnrollRequest(
+                    DevicePublicKey: publicKey,
+                    Kind: _nodeKind(),
+                    Hostname: _hostname(),
+                    Services: []),
+                ct).ConfigureAwait(false);
+
+            // Re-check session generation after the async network round-trip so an enrollment
+            // started under a signed-out session never writes metadata or opens a stale tunnel.
+            if (!IsCurrentGeneration(gen))
+                return false;
 
             if (!string.Equals(enrolled.Fabric, "wireguard", StringComparison.OrdinalIgnoreCase))
             {
@@ -91,35 +148,122 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
                 return false;
             }
 
-            var started = _tunnel.TryStart(privateKey, enrolled.Join);
-            if (started)
+            if (!string.IsNullOrWhiteSpace(enrolled.NodeId))
             {
-                _logger.LogInformation(
-                    "Direct overlay ready as node {NodeId} ({OverlayIp}).",
-                    enrolled.NodeId, enrolled.Join.OverlayIp);
+                try
+                {
+                    await _secrets.SetAsync(StreqSecretKeys.OverlayNodeId, enrolled.NodeId, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Could not persist overlay node id; continuing with tunnel start.");
+                }
             }
-            return started;
+
+            if (!IsCurrentGeneration(gen))
+                return false;
+
+            var started = _tunnel.TryStart(privateKey, enrolled.Join);
+            if (!started)
+                return false;
+
+            lock (_stateLock)
+            {
+                if (_disposed || _generation != gen)
+                {
+                    // Sign-out or disposal raced with TryStart — tear down the handle immediately.
+                    _tunnel.Stop();
+                    return false;
+                }
+                _activeGeneration = gen;
+            }
+
+            _logger.LogInformation(
+                "Direct overlay ready as node {NodeId} ({OverlayIp}).",
+                enrolled.NodeId, enrolled.Join.OverlayIp);
+            return true;
+        }
+        catch (OperationCanceledException) when (callerCt.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (sessionToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (OperationCanceledException ex)
+        {
+            // HttpClient.Timeout surfaces as TaskCanceledException while neither caller nor
+            // session token was cancelled — log it and fall back cleanly.
+            _logger.LogWarning(ex, "Direct overlay startup timed out; continuing over cloud tunnel/relay.");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Direct overlay startup failed; continuing over cloud tunnel/relay.");
+            return false;
         }
         finally
         {
-            _gate.Release();
+            lock (_stateLock)
+            {
+                if (_inFlightGeneration == gen)
+                    _inFlight = null;
+            }
         }
     }
 
     public void Stop()
     {
-        if (_disposed)
-            return;
+        CancellationTokenSource? oldCts = null;
+        lock (_stateLock)
+        {
+            if (_disposed)
+                return;
+
+            _generation++;
+            _activeGeneration = 0;
+            _inFlight = null;
+            oldCts = _sessionCts;
+            _sessionCts = new CancellationTokenSource();
+        }
+
+        CancelAndDispose(oldCts);
         _tunnel.Stop();
     }
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
+        CancellationTokenSource? oldCts;
+        lock (_stateLock)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _generation++;
+            _activeGeneration = 0;
+            _inFlight = null;
+            oldCts = _sessionCts;
+        }
+
+        CancelAndDispose(oldCts);
         _tunnel.Stop();
-        _gate.Dispose();
+    }
+
+    private bool IsCurrentGeneration(long gen)
+    {
+        lock (_stateLock)
+            return !_disposed && _generation == gen;
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+        try { cts.Cancel(); }
+        catch (ObjectDisposedException) { }
+        try { cts.Dispose(); }
+        catch (ObjectDisposedException) { }
     }
 
     private async Task<(string PrivateKey, string PublicKey)> LoadOrCreateKeyPairAsync(CancellationToken ct)
