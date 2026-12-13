@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -76,10 +77,24 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
     [ObservableProperty] private bool _isLoadingSnapshot;
     [ObservableProperty] private string? _snapshotMessage;
     [ObservableProperty] private string? _eventsMessage;
+    [ObservableProperty] private string? _summaryText;
 
     // Without a session the frame area already says "sign in"; the history saying it again adds nothing.
     [ObservableProperty] private bool _showEvents = true;
-    [ObservableProperty] private CloudAlertEventRow? _selectedEvent;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedClip))]
+    [NotifyCanExecuteChangedFor(nameof(PlayClipCommand))]
+    private CloudAlertEventRow? _selectedEvent;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PlayClipCommand))]
+    private bool _isLoadingClip;
+
+    [ObservableProperty] private string? _clipStatus;
+
+    public bool HasSelectedClip => SelectedEvent?.HasClip == true;
+    private bool CanPlayClip() => HasSelectedClip && !IsLoadingClip;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(OpenCameraCommand))]
@@ -95,11 +110,12 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
         else
             SnapshotMessage = null;
 
-        await Task.WhenAll(LoadEventsAsync(ct), FindCameraAsync(ct)).ConfigureAwait(true);
+        await Task.WhenAll(LoadEventsAsync(ct), LoadSummaryAsync(ct), FindCameraAsync(ct)).ConfigureAwait(true);
     }
 
     partial void OnSelectedEventChanged(CloudAlertEventRow? value)
     {
+        ClipStatus = null;
         if (value is null)
             return;
         if (value.HasSnapshot)
@@ -110,6 +126,40 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
             Snapshot = null;
             IsLoadingSnapshot = false;
             SnapshotMessage = Localizer.Instance["CloudAlert.NoFrame"];
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPlayClip))]
+    private async Task PlayClipAsync(CancellationToken ct)
+    {
+        if (SelectedEvent is not { HasClip: true } row || string.IsNullOrEmpty(_alert.NodeId))
+            return;
+
+        IsLoadingClip = true;
+        ClipStatus = Localizer.Instance["CloudAlert.LoadingClip"];
+        try
+        {
+            var bytes = await _streq.GetEventClipAsync(_alert.NodeId, row.Id, ct).ConfigureAwait(true);
+            var safeId = string.Concat(row.Id.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_'));
+            var path = Path.Combine(Path.GetTempPath(), $"streq-clip-{(safeId.Length > 0 ? safeId : "event")}.mp4");
+            await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(true);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            ClipStatus = null;
+        }
+        catch (OperationCanceledException)
+        {
+            ClipStatus = null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation(ex, "Cloud event clip {EventId} unavailable", row.Id);
+            ClipStatus = ex is StreqException or StreqNotConfiguredException
+                ? Describe(ex)
+                : Localizer.Instance["CloudAlert.ClipFailed"];
+        }
+        finally
+        {
+            IsLoadingClip = false;
         }
     }
 
@@ -165,7 +215,13 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
                 .ConfigureAwait(true);
             Events.Clear();
             foreach (var e in events.OrderByDescending(e => e.StartedAt))
-                Events.Add(new CloudAlertEventRow(e.Id, FormatTime(e.StartedAt), DescribeLabels(e.Labels), e.HasSnapshot));
+            {
+                var isSound = string.Equals(e.Kind, "sound", StringComparison.OrdinalIgnoreCase);
+                Events.Add(new CloudAlertEventRow(
+                    e.Id, FormatTime(e.StartedAt), DescribeEvent(e), e.HasSnapshot, e.HasClip, isSound));
+            }
+            if (!string.IsNullOrEmpty(_alert.NodeEventId))
+                SelectedEvent ??= Events.FirstOrDefault(r => string.Equals(r.Id, _alert.NodeEventId, StringComparison.Ordinal));
             EventsMessage = Events.Count == 0 ? Localizer.Instance["CloudAlert.NoEvents"] : null;
         }
         catch (Exception ex) when (ex is StreqNotConfiguredException or StreqException { StatusCode: 401 })
@@ -176,6 +232,37 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
         {
             _logger.LogInformation(ex, "Cloud events for {NodeId} unavailable", _alert.NodeId);
             EventsMessage = Describe(ex);
+        }
+    }
+
+    // T9: 7-day bucketed summary + offline count in one call. Silently skipped on older coordinators.
+    private async Task LoadSummaryAsync(CancellationToken ct)
+    {
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var summary = await _streq
+                .GetNodeEventsSummaryAsync(_alert.NodeId!, now.AddDays(-7), now, bucketSec: 3600, ct)
+                .ConfigureAwait(true);
+            var motion = summary.Buckets.Sum(b => b.Motion);
+            var sound = summary.Buckets.Sum(b => b.Sound);
+            var found = summary.Buckets.Sum(b => b.Found);
+            var text = string.Format(
+                CultureInfo.CurrentCulture,
+                Localizer.Instance["CloudAlert.Summary7dFormat"],
+                motion, sound, found);
+            if (summary.Offline.Count > 0)
+            {
+                text += string.Format(
+                    CultureInfo.CurrentCulture,
+                    Localizer.Instance["CloudAlert.SummaryOfflineFormat"],
+                    summary.Offline.Count);
+            }
+            SummaryText = text;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Cloud 7-day summary for {NodeId} unavailable", _alert.NodeId);
         }
     }
 
@@ -199,6 +286,21 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
         {
             _logger.LogDebug(ex, "Looking up the camera for node {NodeId} failed", _alert.NodeId);
         }
+    }
+
+    /// <summary>Human-readable event summary: sound events include peak dBFS (T8); motion uses detector labels.</summary>
+    public static string DescribeEvent(StreqNodeEvent e)
+    {
+        if (string.Equals(e.Kind, "sound", StringComparison.OrdinalIgnoreCase))
+        {
+            var sound = Localizer.Instance["CloudAlert.Label.sound"];
+            if (e.LevelDb is { } level)
+                sound += string.Create(CultureInfo.InvariantCulture, $" ({level:0.#} dBFS)");
+            if (e.Labels is { Count: > 0 })
+                sound += ", " + DescribeLabels(e.Labels);
+            return sound;
+        }
+        return DescribeLabels(e.Labels);
     }
 
     /// <summary>"person, vehicle" in the reader's language; empty labels say plain "motion".</summary>
@@ -245,4 +347,10 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
 }
 
 /// <summary>One line of the camera's recent events.</summary>
-public sealed record CloudAlertEventRow(string Id, string TimeText, string LabelsText, bool HasSnapshot);
+public sealed record CloudAlertEventRow(
+    string Id,
+    string TimeText,
+    string LabelsText,
+    bool HasSnapshot,
+    bool HasClip = false,
+    bool IsSound = false);

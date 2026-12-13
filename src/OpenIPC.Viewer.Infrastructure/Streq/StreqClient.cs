@@ -143,6 +143,26 @@ public sealed class StreqClient : IStreqClient
         return await SendAsync<List<StreqNodeEvent>>(HttpMethod.Get, path, content: null, ct).ConfigureAwait(false);
     }
 
+    public Task<StreqNodeEventSummary> GetNodeEventsSummaryAsync(
+        string nodeId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int? bucketSec,
+        CancellationToken ct)
+    {
+        var parts = new List<string>(3);
+        if (from is { } f)
+            parts.Add("from=" + Uri.EscapeDataString(f.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        if (to is { } t)
+            parts.Add("to=" + Uri.EscapeDataString(t.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        if (bucketSec is { } b)
+            parts.Add("bucketSec=" + b.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var path = $"nodes/{Uri.EscapeDataString(nodeId)}/events/summary";
+        if (parts.Count > 0)
+            path += "?" + string.Join("&", parts);
+        return SendAsync<StreqNodeEventSummary>(HttpMethod.Get, path, content: null, ct);
+    }
+
     public async Task<byte[]> GetEventSnapshotAsync(string nodeId, string eventId, CancellationToken ct)
     {
         using var resp = await SendRawAsync(
@@ -175,6 +195,20 @@ public sealed class StreqClient : IStreqClient
         if (!resp.IsSuccessStatusCode)
             throw await BuildErrorAsync(resp, ct).ConfigureAwait(false);
     }
+
+    public Task<StreqEnrollResponse> SelfEnrollAsync(StreqSelfEnrollRequest request, CancellationToken ct) =>
+        SendAsync<StreqEnrollResponse>(
+            HttpMethod.Post,
+            "nodes/self",
+            JsonContent.Create(request, options: WireJsonOptions),
+            ct);
+
+    public Task<StreqNetworkMap> GetNodeMapAsync(string nodeId, CancellationToken ct) =>
+        SendAsync<StreqNetworkMap>(
+            HttpMethod.Get,
+            $"nodes/{Uri.EscapeDataString(nodeId)}/map",
+            content: null,
+            ct);
 
     // For answers that are not a JSON body to parse (204s, a JPEG) — the caller reads the status.
     private async Task<HttpResponseMessage> SendRawAsync(

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reactive.Linq;
@@ -46,6 +47,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     private readonly ICameraActionRunner _actionRunner;
     private readonly IReachabilityProbe _reachability;
     private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints _endpoints;
+    private readonly OpenIPC.Viewer.Core.Streq.IStreqClient? _streq;
+    private readonly OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? _enrollment;
     private readonly Services.ImageViewerFactory _viewerFactory;
     // The snapshot behind SnapshotPath, kept so "Open" can show it in the app's own viewer.
     private OpenIPC.Viewer.Core.Snapshots.Snapshot? _lastSnapshot;
@@ -330,10 +333,14 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         AnalyticsBootstrap analyticsBootstrap,
         UiModeGate uiMode,
         ILogger<SingleCameraPageViewModel> logger,
-        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
+        OpenIPC.Viewer.Core.Streq.IStreqClient? streq = null,
+        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null)
     {
         Ui = uiMode;
         _nvrEvents = nvrEvents;
+        _streq = streq;
+        _enrollment = enrollment;
         _camera = camera;
         _actionRepo = actionRepo;
         _actionRunner = actionRunner;
@@ -649,6 +656,70 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
             Port = resolved.Port,
         };
         return new BackchannelEndpoint(builder.Uri, creds);
+    }
+
+    // --- Cloud SD-card archive playback via Streq.Tunnel HTTP Range bridge (T11) ---
+    private string? _cloudArchiveNodeId;
+    private int _cloudArchivePort;
+
+    [ObservableProperty] private bool _hasCloudArchive;
+    [ObservableProperty] private string _cloudArchivePath = "/records/";
+    [ObservableProperty] private string? _cloudArchiveStatus;
+    [ObservableProperty] private bool _isOpeningCloudArchive;
+
+    private async Task ProbeCloudArchiveAsync(CancellationToken ct)
+    {
+        if (_streq is null || _enrollment is null)
+            return;
+        try
+        {
+            var nodeId = await _enrollment.GetBoundNodeIdAsync(_camera.Id, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(nodeId))
+                return;
+            var nodes = await _streq.GetNodesAsync(networkId: null, ct).ConfigureAwait(false);
+            var node = nodes.FirstOrDefault(n => string.Equals(n.Id, nodeId, StringComparison.Ordinal));
+            var svc = node?.Capabilities?.Services.FirstOrDefault(
+                s => string.Equals(s.Kind, "Archive", StringComparison.OrdinalIgnoreCase));
+            if (svc is { Port: > 0 })
+            {
+                _cloudArchiveNodeId = nodeId;
+                _cloudArchivePort = svc.Port;
+                Dispatcher.UIThread.Post(() => HasCloudArchive = true);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Cloud SD archive capability probe failed for {CameraId}", _camera.Id);
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenCloudArchiveAsync()
+    {
+        if (_streq is null || string.IsNullOrWhiteSpace(_cloudArchiveNodeId) || _cloudArchivePort <= 0 || IsOpeningCloudArchive)
+            return;
+
+        IsOpeningCloudArchive = true;
+        CloudArchiveStatus = Localizer.Instance["CameraPage.CloudArchive.Opening"];
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var issued = await _streq
+                .GetTunnelTokenAsync(_cloudArchiveNodeId, _cloudArchivePort, cts.Token)
+                .ConfigureAwait(true);
+            var url = OpenIPC.Viewer.Core.Streq.StreqArchiveUrl.Build(issued, CloudArchivePath);
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+            CloudArchiveStatus = null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Opening cloud SD archive failed for {CameraId}", _camera.Id);
+            CloudArchiveStatus = Localizer.Instance["CameraPage.CloudArchive.Failed"];
+        }
+        finally
+        {
+            IsOpeningCloudArchive = false;
+        }
     }
 
     private void OnTalkChanged(object? sender, EventArgs e)
@@ -1018,6 +1089,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
 
             // Capability probe in the background — must not block activation.
             _ = ProbeTwoWayAudioAsync(creds, ct);
+            _ = ProbeCloudArchiveAsync(ct);
 
             await LoadActionsAsync(ct).ConfigureAwait(true);
         }
@@ -1700,6 +1772,26 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         }
         catch (Exception ex)
         {
+            if (mode is NightMode.Day or NightMode.Night && _streq is not null && _enrollment is not null)
+            {
+                try
+                {
+                    using var cmdCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    var nodeId = await _enrollment.GetBoundNodeIdAsync(_camera.Id, cmdCts.Token).ConfigureAwait(true);
+                    if (!string.IsNullOrWhiteSpace(nodeId))
+                    {
+                        var cmd = mode == NightMode.Night ? "NightModeOn" : "NightModeOff";
+                        await _streq.SendNodeCommandAsync(nodeId, cmd, cmdCts.Token).ConfigureAwait(true);
+                        CurrentNightMode = mode;
+                        MajesticError = null;
+                        return;
+                    }
+                }
+                catch (Exception cmdEx)
+                {
+                    _logger.LogDebug(cmdEx, "Cloud night-mode directive fallback failed for {CameraId}", _camera.Id);
+                }
+            }
             _logger.LogWarning(ex, "Failed to set night mode {Mode}", mode);
             MajesticError = ex.Message;
         }

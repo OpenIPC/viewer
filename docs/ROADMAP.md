@@ -52,7 +52,9 @@ Everything left before the betas stop being betas is packaging and signing:
       a day, offers the new version in a banner and downloads the archive for
       the platform (APK link on Android); *Settings → About* has the toggle and
       a manual check
-- [ ] Native installers + self-replacing update (Velopack)
+- [x] Native installers + self-replacing update (Velopack) — Windows Setup,
+      Linux AppImage, macOS pkg/zip, delta packages, and in-app "Restart & update"
+      on installed desktop builds (portable archives keep the notify + download flow)
 - [ ] Code signing (Windows / macOS) and Play / TestFlight signing
 - [ ] F-Droid packaging
 - [x] QR-code camera add (decode a saved QR image → pre-filled editor;

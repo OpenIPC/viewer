@@ -110,7 +110,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         UpdateBannerViewModel update,
         ILogger<MainWindowViewModel> logger,
         NvrCameraSyncService? nvrCameras = null,
-        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
+        OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController? overlay = null)
     {
         _cloudAlerts = cloudAlerts;
         Live = live;
@@ -155,6 +156,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
         // Same place, same reason: the cloud is told on every start where this install's alerts go.
         cloudAlerts.Start();
+
+        // Stream D (CLOUD-27/28): bring up the userspace WireGuard overlay when signed in (no-op
+        // when signed out or when the native streq_wg library is not bundled).
+        overlay?.StartInBackground();
     }
 
     private readonly CloudAlertService _cloudAlerts;

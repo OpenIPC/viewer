@@ -35,6 +35,8 @@ public sealed class SingleCameraPageFactory
     private readonly AnalyticsBootstrap _analyticsBootstrap;
     private readonly UiModeGate _uiMode;
     private readonly OpenIPC.Viewer.Core.Nvr.INvrEventHub? _nvrEvents;
+    private readonly OpenIPC.Viewer.Core.Streq.IStreqClient? _streq;
+    private readonly OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? _enrollment;
     private readonly ILoggerFactory _loggerFactory;
 
     public SingleCameraPageFactory(
@@ -61,9 +63,13 @@ public sealed class SingleCameraPageFactory
         AnalyticsBootstrap analyticsBootstrap,
         UiModeGate uiMode,
         ILoggerFactory loggerFactory,
-        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
+        OpenIPC.Viewer.Core.Streq.IStreqClient? streq = null,
+        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null)
     {
         _nvrEvents = nvrEvents;
+        _streq = streq;
+        _enrollment = enrollment;
         _coordinator = coordinator;
         _directory = directory;
         _onvif = onvif;
@@ -101,5 +107,7 @@ public sealed class SingleCameraPageFactory
             _analyticsBootstrap,
             _uiMode,
             _loggerFactory.CreateLogger<SingleCameraPageViewModel>(),
-            _nvrEvents);
+            _nvrEvents,
+            _streq,
+            _enrollment);
 }

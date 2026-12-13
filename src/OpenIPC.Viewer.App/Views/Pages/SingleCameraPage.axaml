@@ -41,7 +41,7 @@
   <ScrollViewer Name="PageScroll"
                 VerticalScrollBarVisibility="Disabled"
                 HorizontalScrollBarVisibility="Disabled">
-  <Grid Name="RootGrid" RowDefinitions="Auto,*,Auto,Auto,Auto">
+  <Grid Name="RootGrid" RowDefinitions="Auto,*,Auto,Auto,Auto,Auto">
 
     <!-- Header. Hidden in landscape fullscreen — only the video row stays. -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12"
@@ -761,10 +761,53 @@
       </StackPanel>
     </Border>
 
+    <!-- Cloud SD-card archive playback over Streq.Tunnel HTTP Range bridge (T11).
+         Shown only when the cloud node advertises the Archive service. -->
+    <Border Grid.Row="4"
+            Background="{StaticResource Bg1Brush}"
+            BorderBrush="{StaticResource BorderWeakBrush}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="12"
+            Margin="0,10,0,0">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="!IsFullscreen" />
+          <Binding Path="HasCloudArchive" />
+        </MultiBinding>
+      </Border.IsVisible>
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding [CameraPage.CloudArchive.Title], Source={x:Static svc:Localizer.Instance}}"
+                   FontWeight="SemiBold"
+                   FontSize="{StaticResource FontSizeSm}"
+                   Foreground="{StaticResource TextPrimaryBrush}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Grid.Column="0"
+                   Text="{Binding CloudArchivePath, Mode=TwoWay}"
+                   PlaceholderText="{Binding [CameraPage.CloudArchive.Hint], Source={x:Static svc:Localizer.Instance}}"
+                   FontFamily="{StaticResource FontMono}"
+                   FontSize="12" />
+          <Button Grid.Column="1"
+                  Content="{Binding [CameraPage.CloudArchive.Open], Source={x:Static svc:Localizer.Instance}}"
+                  Command="{Binding OpenCloudArchiveCommand}"
+                  IsEnabled="{Binding !IsOpeningCloudArchive}"
+                  Background="{StaticResource AccentBrush}"
+                  Foreground="White"
+                  CornerRadius="6"
+                  Padding="14,6" />
+        </Grid>
+        <TextBlock Text="{Binding CloudArchiveStatus}"
+                   IsVisible="{Binding CloudArchiveStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   FontSize="11"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
     <!-- Bottom bar. Hidden in landscape fullscreen. A WrapPanel so the transport
          controls flow onto extra lines on a phone instead of overflowing the
          6-column row off the right edge. -->
-    <WrapPanel Grid.Row="4" Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
+    <WrapPanel Grid.Row="5" Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
                Margin="0,12,0,0"
                IsVisible="{Binding !IsFullscreen}">
 

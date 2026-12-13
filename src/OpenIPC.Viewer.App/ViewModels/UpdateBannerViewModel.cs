@@ -24,6 +24,9 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     // The release DownloadedPath (or the download in flight) belongs to. Feeds reuse file names
     // across releases (openipc-viewer-win-x64.zip), so the name can't tell an old archive apart.
     private AppVersion? _downloadVersion;
+    // The exact self-update package downloaded for RestartAndUpdate, pinned independently of
+    // any subsequent background check.
+    private SelfUpdateInfo? _downloadedSelfUpdate;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsVisible))]
@@ -39,6 +42,11 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsDownloaded))]
     [NotifyPropertyChangedFor(nameof(StatusText))]
     private string? _downloadedPath;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsIdle))]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    private bool _isReadyToRestart;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusText))]
@@ -64,9 +72,13 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     }
 
     public bool IsVisible => _updates.Available is not null && !Dismissed;
-    public bool IsIdle => !IsDownloading && DownloadedPath is null;
+    public bool IsIdle => !IsDownloading && DownloadedPath is null && !IsReadyToRestart;
     public bool IsDownloaded => DownloadedPath is not null;
     public bool HasReleasePage => _updates.Available?.PageUrl is not null;
+
+    public string DownloadButtonText => _updates.UsesSelfUpdater
+        ? Localizer.Instance["Update.Install"]
+        : Localizer.Instance["Update.Download"];
 
     public string Title => _updates.Available is { } r
         ? string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Update.Available"], r.Version)
@@ -79,6 +91,8 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
             if (IsDownloading)
                 return string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Update.Downloading"],
                     (int)Math.Round(Progress * 100));
+            if (IsReadyToRestart)
+                return Localizer.Instance["Update.ReadyToRestart"];
             if (DownloadedPath is not null)
                 return string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Update.Downloaded"], DownloadedPath);
             if (Error is not null)
@@ -98,6 +112,8 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
             _downloadCts?.Cancel();
             _downloadVersion = null;
             DownloadedPath = null;
+            _downloadedSelfUpdate = null;
+            IsReadyToRestart = false;
         }
         Error = null;
         RaiseTexts();
@@ -109,12 +125,57 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(DownloadButtonText));
     }
 
     [RelayCommand]
     private async Task DownloadAsync()
     {
-        if (_updates.AvailableAsset is not { } asset || _updates.Available is not { } release) return;
+        if (_updates.Available is not { } release) return;
+
+        if (_updates.UsesSelfUpdater)
+        {
+            if (_updates.AvailableSelfUpdate is not { } selfOffer) return;
+
+            _downloadCts?.Dispose();
+            var selfCts = _downloadCts = new CancellationTokenSource();
+            _downloadVersion = selfOffer.Version;
+            _downloadedSelfUpdate = null;
+            Error = null;
+            Progress = 0;
+            IsReadyToRestart = false;
+            IsDownloading = true;
+            try
+            {
+                var progress = new Progress<double>(p => Progress = p);
+                await _updates.DownloadSelfUpdateAsync(selfOffer, progress, selfCts.Token).ConfigureAwait(true);
+                if (_downloadVersion == selfOffer.Version)
+                {
+                    _downloadedSelfUpdate = selfOffer;
+                    IsReadyToRestart = true;
+                }
+            }
+            catch (OperationCanceledException) when (selfCts.IsCancellationRequested)
+            {
+                if (_downloadVersion == selfOffer.Version) _downloadVersion = null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Velopack update download failed");
+                if (_downloadVersion == selfOffer.Version)
+                {
+                    _downloadVersion = null;
+                    Error = ex.Message;
+                }
+            }
+            finally
+            {
+                IsDownloading = false;
+            }
+            return;
+        }
+
+        if (_updates.AvailableAsset is not { } asset) return;
 
         if (!_updates.CanDownloadInApp)
         {
@@ -163,6 +224,25 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     private void CancelDownload() => _downloadCts?.Cancel();
 
     [RelayCommand]
+    private void RestartAndUpdate()
+    {
+        if (_downloadedSelfUpdate is not { } downloaded)
+            return;
+
+        try
+        {
+            _updates.ApplySelfUpdateAndRestart(downloaded);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Applying Velopack update failed");
+            _downloadedSelfUpdate = null;
+            IsReadyToRestart = false;
+            Error = ex.Message;
+        }
+    }
+
+    [RelayCommand]
     private async Task ShowInFolderAsync()
     {
         if (DownloadedPath is { } path)
@@ -183,6 +263,8 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     private async Task SkipAsync()
     {
         _downloadCts?.Cancel();
+        _downloadedSelfUpdate = null;
+        IsReadyToRestart = false;
         await _updates.SkipAvailableAsync().ConfigureAwait(true);
     }
 }

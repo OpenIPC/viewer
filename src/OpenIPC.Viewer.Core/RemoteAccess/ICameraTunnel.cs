@@ -60,3 +60,100 @@ public interface ICameraTunnel
     /// </summary>
     Task<TunnelEndpoint?> OpenForCameraAsync(string cameraId, TunnelService service, CancellationToken ct);
 }
+
+/// <summary>
+/// Userspace WireGuard overlay seam (Stream D, CLOUD-27/CLOUD-28). When a native overlay driver
+/// (e.g. wireguard-go + netstack) is active, <see cref="ICameraTunnel"/> prefers dialing the
+/// node's <c>overlayIp:port</c> directly through this tunnel before falling back to the cloud
+/// WebSocket tunnel.
+/// </summary>
+public interface IOverlayTunnel
+{
+    /// <summary>True while the local userspace overlay tunnel is connected and able to dial peers.</summary>
+    bool IsUp { get; }
+
+    /// <summary>
+    /// Opens (or reuses) a loopback TCP forwarder to <paramref name="overlayIp"/>:<paramref name="port"/>
+    /// inside the overlay network, or returns <c>null</c> if the peer cannot be reached directly.
+    /// </summary>
+    Task<TunnelEndpoint?> OpenTcpForwardAsync(string overlayIp, int port, CancellationToken ct);
+}
+
+/// <summary>
+/// Manages the lifecycle of this install's userspace WireGuard overlay node (Stream D / CLOUD-27):
+/// self-enrolling via <c>POST /v1/nodes/self</c>, starting the native tunnel when signed in, and
+/// tearing it down on sign-out.
+/// </summary>
+public interface IOverlayTunnelController
+{
+    /// <summary>True while the local userspace overlay tunnel is connected.</summary>
+    bool IsUp { get; }
+
+    /// <summary>True when the native <c>streq_wg</c> library is bundled and loadable on this platform.</summary>
+    bool IsNativeAvailable { get; }
+
+    /// <summary>True while an overlay self-enroll / tunnel startup attempt is currently in flight.</summary>
+    bool IsConnecting { get; }
+
+    /// <summary>This install's assigned overlay IP (e.g. <c>10.80.x.y</c>) while <see cref="IsUp"/> is true.</summary>
+    string? OverlayIp { get; }
+
+    /// <summary>Raised whenever <see cref="IsUp"/>, <see cref="IsConnecting"/>, or <see cref="OverlayIp"/> changes.</summary>
+    event EventHandler? StateChanged;
+
+    /// <summary>
+    /// Ensures this install is self-enrolled and the userspace WireGuard tunnel is started.
+    /// Returns <c>false</c> (without throwing) when signed out, when the native library is not
+    /// bundled, or when the coordinator is unreachable.
+    /// </summary>
+    Task<bool> EnsureStartedAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Tears down any existing tunnel and starts a fresh enrollment / WireGuard overlay session.
+    /// </summary>
+    Task<bool> ReconnectAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Starts the overlay in the background, observing and logging any failure so callers never
+    /// produce unobserved task exceptions.
+    /// </summary>
+    void StartInBackground();
+
+    /// <summary>Tears down the active userspace WireGuard tunnel (e.g. on sign-out).</summary>
+    void Stop();
+}
+
+/// <summary>WireGuard handshake &amp; traffic counters for one direct peer (Stream D / CLOUD-30).</summary>
+public sealed record OverlayPeerHandshake(DateTimeOffset? LastHandshakeUtc, long RxBytes);
+
+/// <summary>
+/// Direct P2P peer-programming seam on top of the userspace WireGuard overlay (Stream D / CLOUD-30).
+/// Adding a peer with its own <c>/32</c> takes that address away from the hub's subnet route by
+/// longest-prefix match, and removing it restores the hub route with zero unreachable window.
+/// </summary>
+public interface IOverlayP2pDriver
+{
+    /// <summary>True while the local userspace overlay handle is open.</summary>
+    bool IsUp { get; }
+
+    /// <summary>Monotonic identity of the active native tunnel handle, used to prevent stale session mutations.</summary>
+    long SessionEpoch { get; }
+
+    /// <summary>UDP port bound by the local WireGuard socket (shared with STUN priming).</summary>
+    int ListenPort { get; }
+
+    /// <summary>
+    /// Stages a peer endpoint with an aggressive keepalive (1s) and NO <c>/32</c> route so an
+    /// authenticated handshake is initiated without interrupting working hub-routed traffic.
+    /// </summary>
+    bool TryStagePeerProbe(long expectedEpoch, string peerPublicKeyBase64, string endpoint);
+
+    /// <summary>Commits a verified direct peer with its <c>/32</c> route and 25s keepalive.</summary>
+    bool TrySetDirectPeer(long expectedEpoch, string peerPublicKeyBase64, string peerOverlayIp, string endpoint);
+
+    /// <summary>Removes a peer from the specified tunnel epoch, restoring the hub subnet route.</summary>
+    bool TryRemovePeer(long expectedEpoch, string peerPublicKeyBase64);
+
+    /// <summary>Reads the peer's latest WireGuard handshake timestamp and received-byte counter.</summary>
+    OverlayPeerHandshake? TryGetPeerHandshake(long expectedEpoch, string peerPublicKeyBase64);
+}

@@ -267,6 +267,68 @@ public sealed record StreqNodeEvent(
 /// <summary>Body of <c>POST /v1/nodes/{id}/command</c> (e.g. NightModeOn, NightModeOff, EnableMotion, Restart, Reboot).</summary>
 public sealed record StreqNodeCommandRequest(string Command);
 
+/// <summary>Response of <c>GET /v1/nodes/{id}/events/summary</c> (T9): bucketed event counts and offline spans.</summary>
+public sealed record StreqNodeEventSummary(
+    DateTimeOffset From,
+    DateTimeOffset To,
+    int BucketSec,
+    IReadOnlyList<StreqNodeEventBucket> Buckets,
+    IReadOnlyList<StreqOfflineSpan> Offline);
+
+/// <summary>One time bucket of <see cref="StreqNodeEventSummary"/>.</summary>
+public sealed record StreqNodeEventBucket(DateTimeOffset Start, int Motion, int Sound, int Found);
+
+/// <summary>One offline interval inside a <see cref="StreqNodeEventSummary"/> window.</summary>
+public sealed record StreqOfflineSpan(DateTimeOffset From, DateTimeOffset? To);
+
+/// <summary>Body of <c>POST /v1/nodes/self</c> — enrolls this viewer as a Desktop/App overlay node (Stream D).</summary>
+public sealed record StreqSelfEnrollRequest(
+    string DevicePublicKey,
+    string Kind,
+    string? Hostname = null,
+    IReadOnlyList<StreqNodeService>? Services = null,
+    string? AgentVersion = null);
+
+/// <summary>WireGuard join material returned by <c>POST /v1/nodes/self</c>.</summary>
+public sealed record StreqJoinMaterial(
+    string Kind,
+    string OverlayIp,
+    string? HubEndpoint = null,
+    string? HubPublicKey = null,
+    string? AllowedIps = null,
+    string? NetworkSubnet = null,
+    string? HubOverlayIp = null);
+
+/// <summary>Response of <c>POST /v1/nodes/self</c>.</summary>
+public sealed record StreqEnrollResponse(
+    string NodeId,
+    string NetworkId,
+    string Fabric,
+    StreqJoinMaterial Join);
+
+/// <summary>One peer entry in <c>GET /v1/nodes/{id}/map</c>.</summary>
+public sealed record StreqPeerEntry(
+    string Node,
+    string Kind,
+    string OverlayIp,
+    string PublicKey,
+    string State,
+    StreqNodeCapabilities? Capabilities = null);
+
+/// <summary>Response of <c>GET /v1/nodes/{id}/map</c>.</summary>
+public sealed record StreqNetworkMap(
+    string Network,
+    string Fabric,
+    long Version,
+    string SelfOverlayIp,
+    IReadOnlyList<StreqPeerEntry> Peers);
+
+/// <summary>One ICE/STUN candidate advertised over the coordinator SignalR hub (Stream D / CLOUD-30).</summary>
+public sealed record StreqCandidate(
+    string Kind,
+    string Endpoint,
+    int Priority);
+
 /// <summary>
 /// Builds the HTTP Range bridge URL for SD-card archive playback (<c>Streq.Tunnel</c> T11)
 /// from a minted <see cref="TunnelToken"/> for the node's <c>Archive</c> service.
