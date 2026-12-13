@@ -118,7 +118,14 @@ public sealed partial class StreqCameraViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStatus))]
+    [NotifyPropertyChangedFor(nameof(HasStatusError))]
+    [NotifyPropertyChangedFor(nameof(HasStatusInfo))]
     private string? _status;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatusError))]
+    [NotifyPropertyChangedFor(nameof(HasStatusInfo))]
+    private bool _isStatusError = true;
 
     public bool IsLanOnly => State == StreqCameraState.LanOnly;
     public bool IsCloud => State == StreqCameraState.Cloud;
@@ -128,6 +135,8 @@ public sealed partial class StreqCameraViewModel : ObservableObject
     public bool NoCandidates => Candidates.Count == 0;
     public bool HasMintedToken => !string.IsNullOrEmpty(MintedToken);
     public bool HasStatus => !string.IsNullOrEmpty(Status);
+    public bool HasStatusError => HasStatus && IsStatusError;
+    public bool HasStatusInfo => HasStatus && !IsStatusError;
 
     public string StateText => Localizer.Instance[State switch
     {
@@ -238,7 +247,7 @@ public sealed partial class StreqCameraViewModel : ObservableObject
     private void ToggleConnect()
     {
         IsExpanded = !IsExpanded;
-        Status = null;
+        ClearStatus();
         if (IsExpanded)
             LoadCandidates();
     }
@@ -263,7 +272,7 @@ public sealed partial class StreqCameraViewModel : ObservableObject
             id = SelectedCandidate?.Id ?? "";
         if (id.Length == 0)
         {
-            Status = Localizer.Instance["Settings.Streq.Cam.PickNode"];
+            SetError(Localizer.Instance["Settings.Streq.Cam.PickNode"]);
             return;
         }
 
@@ -287,14 +296,14 @@ public sealed partial class StreqCameraViewModel : ObservableObject
             ManualNodeId = "";
             MintedToken = null;
             MintedTokenExpiry = null;
-            Status = null;
+            ClearStatus();
             IsExpanded = false;
             IsSelected = false;
             return true;
         }
         catch (Exception ex)
         {
-            Status = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message);
+            SetError(string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message));
             return false;
         }
         finally { IsBusy = false; }
@@ -310,13 +319,13 @@ public sealed partial class StreqCameraViewModel : ObservableObject
             NodeId = "";
             OnPropertyChanged(nameof(NodeId));
             OnPropertyChanged(nameof(IsBound));
-            Status = null;
+            ClearStatus();
             IsExpanded = false;
             _host.RowChanged(this);
         }
         catch (Exception ex)
         {
-            Status = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message);
+            SetError(string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message));
         }
         finally { IsBusy = false; }
     }
@@ -327,7 +336,7 @@ public sealed partial class StreqCameraViewModel : ObservableObject
     private async Task MintTokenAsync()
     {
         IsBusy = true;
-        Status = null;
+        ClearStatus();
         try
         {
             var token = await _enrollment.CreateEnrollmentTokenAsync(CancellationToken.None).ConfigureAwait(true);
@@ -338,7 +347,7 @@ public sealed partial class StreqCameraViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Status = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message);
+            SetError(string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message));
         }
         finally { IsBusy = false; }
     }
@@ -349,17 +358,35 @@ public sealed partial class StreqCameraViewModel : ObservableObject
     {
         if (_streq is null || !IsBound) return;
         IsBusy = true;
-        Status = null;
+        ClearStatus();
         try
         {
             await _streq.SendNodeCommandAsync(NodeId, "EnableMotion", CancellationToken.None).ConfigureAwait(true);
-            Status = Localizer.Instance["Settings.Streq.Cam.EnableMotionQueued"];
+            SetInfo(Localizer.Instance["Settings.Streq.Cam.EnableMotionQueued"]);
         }
         catch (Exception ex)
         {
-            Status = string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message);
+            SetError(string.Format(CultureInfo.CurrentCulture, Localizer.Instance["Settings.Streq.FailedFormat"], ex.Message));
         }
         finally { IsBusy = false; }
+    }
+
+    private void ClearStatus()
+    {
+        IsStatusError = true;
+        Status = null;
+    }
+
+    private void SetError(string message)
+    {
+        IsStatusError = true;
+        Status = message;
+    }
+
+    private void SetInfo(string message)
+    {
+        IsStatusError = false;
+        Status = message;
     }
 }
 

@@ -1,10 +1,11 @@
 // streq-wg: userspace WireGuard + gVisor netstack C-shared library (Stream D / CLOUD-27).
 //
-// Exposes three C functions so OpenIPC Viewer (.NET) can open TCP connections into a
+// Exposes four C functions so OpenIPC Viewer (.NET) can open TCP connections into a
 // Streq overlay (10.80.x.y) without root privileges or a kernel TUN device:
 //
 //   int streq_wg_open(const char *uapi_config, const char *local_ip, int mtu);
 //   int streq_wg_forward_tcp(int handle, const char *target_ip, int target_port);
+//   int streq_wg_probe_tcp(int handle, const char *target_ip, int target_port, int timeout_ms);
 //   void streq_wg_close(int handle);
 //
 // Licenses: wireguard-go is MIT; gVisor netstack is Apache-2.0.
@@ -26,12 +27,101 @@ import (
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
+type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
 type tunnelInstance struct {
 	dev       *device.Device
 	tnet      *netstack.Net
+	dial      dialFunc
+	ctx       context.Context
+	cancel    context.CancelFunc
 	mu        sync.Mutex
 	listeners []net.Listener
+	conns     map[net.Conn]struct{}
 	closed    bool
+}
+
+func newTunnelInstance(dev *device.Device, tnet *netstack.Net, dial dialFunc) *tunnelInstance {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &tunnelInstance{
+		dev:    dev,
+		tnet:   tnet,
+		dial:   dial,
+		ctx:    ctx,
+		cancel: cancel,
+		conns:  make(map[net.Conn]struct{}),
+	}
+}
+
+func (inst *tunnelInstance) trackConn(c net.Conn) bool {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.closed {
+		return false
+	}
+	inst.conns[c] = struct{}{}
+	return true
+}
+
+func (inst *tunnelInstance) untrackConn(c net.Conn) {
+	inst.mu.Lock()
+	delete(inst.conns, c)
+	inst.mu.Unlock()
+}
+
+func (inst *tunnelInstance) probeTCP(targetAddr string, timeout time.Duration) error {
+	inst.mu.Lock()
+	closed := inst.closed
+	inst.mu.Unlock()
+	if closed {
+		return net.ErrClosed
+	}
+
+	ctx, cancel := context.WithTimeout(inst.ctx, timeout)
+	defer cancel()
+
+	c, err := inst.dial(ctx, "tcp", targetAddr)
+	if err != nil {
+		return err
+	}
+	_ = c.Close()
+	return nil
+}
+
+func (inst *tunnelInstance) addListener(ln net.Listener) bool {
+	inst.mu.Lock()
+	defer inst.mu.Unlock()
+	if inst.closed {
+		return false
+	}
+	inst.listeners = append(inst.listeners, ln)
+	return true
+}
+
+func (inst *tunnelInstance) close() {
+	inst.cancel()
+
+	inst.mu.Lock()
+	if inst.closed {
+		inst.mu.Unlock()
+		return
+	}
+	inst.closed = true
+	lns := inst.listeners
+	inst.listeners = nil
+	conns := inst.conns
+	inst.conns = nil
+	inst.mu.Unlock()
+
+	for _, ln := range lns {
+		_ = ln.Close()
+	}
+	for c := range conns {
+		_ = c.Close()
+	}
+	if inst.dev != nil {
+		inst.dev.Close()
+	}
 }
 
 var (
@@ -72,7 +162,7 @@ func streq_wg_open(uapiConfig *C.char, localIP *C.char, mtu C.int) C.int {
 	instMu.Lock()
 	id := nextID
 	nextID++
-	instances[id] = &tunnelInstance{dev: dev, tnet: tnet}
+	instances[id] = newTunnelInstance(dev, tnet, tnet.DialContext)
 	instMu.Unlock()
 	return C.int(id)
 }
@@ -95,17 +185,39 @@ func streq_wg_forward_tcp(handle C.int, targetIP *C.char, targetPort C.int) C.in
 		return -3
 	}
 
-	inst.mu.Lock()
-	if inst.closed {
-		inst.mu.Unlock()
+	if !inst.addListener(ln) {
 		_ = ln.Close()
 		return -4
 	}
-	inst.listeners = append(inst.listeners, ln)
-	inst.mu.Unlock()
 
 	go acceptLoop(inst, ln, targetAddr)
 	return C.int(ln.Addr().(*net.TCPAddr).Port)
+}
+
+//export streq_wg_probe_tcp
+func streq_wg_probe_tcp(handle C.int, targetIP *C.char, targetPort C.int, timeoutMs C.int) C.int {
+	if targetIP == nil || targetPort <= 0 || targetPort > 65535 {
+		return -1
+	}
+	instMu.Lock()
+	inst := instances[int(handle)]
+	instMu.Unlock()
+	if inst == nil {
+		return -2
+	}
+
+	ms := int(timeoutMs)
+	if ms <= 0 {
+		ms = 3000
+	} else if ms > 30000 {
+		ms = 30000
+	}
+
+	targetAddr := net.JoinHostPort(C.GoString(targetIP), fmt.Sprintf("%d", int(targetPort)))
+	if err := inst.probeTCP(targetAddr, time.Duration(ms)*time.Millisecond); err != nil {
+		return -5
+	}
+	return 1
 }
 
 func acceptLoop(inst *tunnelInstance, ln net.Listener, targetAddr string) {
@@ -114,31 +226,63 @@ func acceptLoop(inst *tunnelInstance, ln net.Listener, targetAddr string) {
 		if err != nil {
 			return
 		}
-		go proxyConn(inst.tnet, localConn, targetAddr)
+		if !inst.trackConn(localConn) {
+			_ = localConn.Close()
+			return
+		}
+		go proxyConn(inst, localConn, targetAddr)
 	}
 }
 
-func proxyConn(tnet *netstack.Net, localConn net.Conn, targetAddr string) {
-	defer localConn.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func closeWrite(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
+}
+
+func proxyConn(inst *tunnelInstance, localConn net.Conn, targetAddr string) {
+	defer func() {
+		inst.untrackConn(localConn)
+		_ = localConn.Close()
+	}()
+
+	ctx, cancel := context.WithTimeout(inst.ctx, 10*time.Second)
 	defer cancel()
 
-	remoteConn, err := tnet.DialContext(ctx, "tcp", targetAddr)
+	remoteConn, err := inst.dial(ctx, "tcp", targetAddr)
 	if err != nil {
 		return
 	}
-	defer remoteConn.Close()
+	if !inst.trackConn(remoteConn) {
+		_ = remoteConn.Close()
+		return
+	}
+	defer func() {
+		inst.untrackConn(remoteConn)
+		_ = remoteConn.Close()
+	}()
 
-	done := make(chan struct{}, 2)
+	errCh := make(chan error, 2)
 	go func() {
-		_, _ = io.Copy(remoteConn, localConn)
-		done <- struct{}{}
+		_, err := io.Copy(remoteConn, localConn)
+		if err == nil {
+			closeWrite(remoteConn)
+		}
+		errCh <- err
 	}()
 	go func() {
-		_, _ = io.Copy(localConn, remoteConn)
-		done <- struct{}{}
+		_, err := io.Copy(localConn, remoteConn)
+		if err == nil {
+			closeWrite(localConn)
+		}
+		errCh <- err
 	}()
-	<-done
+
+	if firstErr := <-errCh; firstErr != nil {
+		_ = localConn.Close()
+		_ = remoteConn.Close()
+	}
+	<-errCh
 }
 
 //export streq_wg_close
@@ -151,16 +295,7 @@ func streq_wg_close(handle C.int) {
 		return
 	}
 
-	inst.mu.Lock()
-	inst.closed = true
-	lns := inst.listeners
-	inst.listeners = nil
-	inst.mu.Unlock()
-
-	for _, ln := range lns {
-		_ = ln.Close()
-	}
-	inst.dev.Close()
+	inst.close()
 }
 
 func main() {}

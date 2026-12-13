@@ -1395,9 +1395,12 @@
                               </StackPanel>
                             </Border>
 
-                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}"
+                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatusError}"
                                        FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
                                        Foreground="{StaticResource DangerBrush}" />
+                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatusInfo}"
+                                       FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource SuccessBrush}" />
                           </StackPanel>
                         </Border>
                       </DataTemplate>

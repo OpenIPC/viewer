@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -10,6 +11,14 @@ using OpenIPC.Viewer.Core.Streq;
 
 namespace OpenIPC.Viewer.Infrastructure.Streq;
 
+internal interface INativeOverlayLibrary
+{
+    int Open(string uapiConfig, string localIp, int mtu);
+    int ForwardTcp(int handle, string targetIp, int targetPort);
+    int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs);
+    void Close(int handle);
+}
+
 /// <summary>
 /// Managed P/Invoke wrapper over the <c>streq_wg</c> (<c>wireguard-go</c> + gVisor <c>netstack</c>)
 /// shared library (Stream D / CLOUD-27). Degrades gracefully (<see cref="IsUp"/> = <c>false</c>)
@@ -19,16 +28,29 @@ namespace OpenIPC.Viewer.Infrastructure.Streq;
 public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 {
     private const string LibraryName = "streq_wg";
+    private const int DefaultProbeTimeoutMs = 3000;
 
     private readonly ILogger<NativeOverlayTunnel> _logger;
+    private readonly INativeOverlayLibrary _native;
+    private readonly int _probeTimeoutMs;
     private readonly ConcurrentDictionary<string, TunnelEndpoint> _forwards = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private int _handle;
     private bool _disposed;
 
     public NativeOverlayTunnel(ILogger<NativeOverlayTunnel> logger)
+        : this(logger, PInvokeNativeOverlayLibrary.Instance, DefaultProbeTimeoutMs)
+    {
+    }
+
+    internal NativeOverlayTunnel(
+        ILogger<NativeOverlayTunnel> logger,
+        INativeOverlayLibrary native,
+        int probeTimeoutMs = DefaultProbeTimeoutMs)
     {
         _logger = logger;
+        _native = native;
+        _probeTimeoutMs = probeTimeoutMs > 0 ? probeTimeoutMs : DefaultProbeTimeoutMs;
     }
 
     public bool IsUp
@@ -42,11 +64,22 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 
     /// <summary>
     /// Brings up the in-process WireGuard overlay using the device's base64 private key and the
-    /// coordinator's join material. Returns <c>false</c> if the native library is absent or fails.
+    /// coordinator's join material. Returns <c>false</c> if validation fails, the native library is
+    /// absent, or native startup fails.
     /// </summary>
     public bool TryStart(string devicePrivateKeyBase64, StreqJoinMaterial join, int mtu = 1280)
     {
-        var uapi = BuildUapiConfig(devicePrivateKeyBase64, join);
+        string uapi;
+        try
+        {
+            uapi = BuildUapiConfig(devicePrivateKeyBase64, join);
+        }
+        catch (ArgumentException ex)
+        {
+            _logger.LogWarning("Cannot start userspace WireGuard overlay: {Reason}", ex.Message);
+            return false;
+        }
+
         lock (_gate)
         {
             if (_disposed)
@@ -55,7 +88,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 
             try
             {
-                var h = NativeMethods.streq_wg_open(uapi, join.OverlayIp, mtu);
+                var h = _native.Open(uapi, join.OverlayIp.Trim(), mtu);
                 if (h <= 0)
                 {
                     _logger.LogWarning("streq_wg_open failed with code {Code}.", h);
@@ -78,30 +111,82 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         }
     }
 
-    public Task<TunnelEndpoint?> OpenTcpForwardAsync(string overlayIp, int port, CancellationToken ct)
+    public async Task<TunnelEndpoint?> OpenTcpForwardAsync(string overlayIp, int port, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+
         if (string.IsNullOrWhiteSpace(overlayIp) || port <= 0 || port > 65535)
-            return Task.FromResult<TunnelEndpoint?>(null);
+            return null;
 
-        var key = $"{overlayIp}:{port}";
-        if (_forwards.TryGetValue(key, out var existing))
-            return Task.FromResult<TunnelEndpoint?>(existing);
-
+        int handle;
         lock (_gate)
         {
             if (_disposed || _handle <= 0)
-                return Task.FromResult<TunnelEndpoint?>(null);
+                return null;
+            handle = _handle;
+        }
 
-            if (_forwards.TryGetValue(key, out existing))
-                return Task.FromResult<TunnelEndpoint?>(existing);
+        // Verify the peer actually accepts TCP inside the overlay before returning a direct
+        // endpoint (even if a local forwarder was previously cached), so unreachable cameras
+        // fall back to the cloud WebSocket tunnel.
+        int probeResult;
+        try
+        {
+            probeResult = await Task.Run(
+                () => _native.ProbeTcp(handle, overlayIp, port, _probeTimeoutMs),
+                ct).WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (DllNotFoundException)
+        {
+            return null;
+        }
+        catch (EntryPointNotFoundException ex)
+        {
+            _logger.LogWarning(ex, "Incompatible {Lib} native library (missing probe).", LibraryName);
+            return null;
+        }
 
-            var localPort = NativeMethods.streq_wg_forward_tcp(_handle, overlayIp, port);
+        if (probeResult <= 0)
+        {
+            _logger.LogDebug(
+                "Overlay peer {OverlayIp}:{Port} unreachable (probe code {Code}); declining direct forward.",
+                overlayIp, port, probeResult);
+            return null;
+        }
+
+        var key = $"{overlayIp}:{port}";
+
+        lock (_gate)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (_disposed || _handle != handle)
+                return null;
+
+            if (_forwards.TryGetValue(key, out var existing))
+                return existing;
+
+            int localPort;
+            try
+            {
+                localPort = _native.ForwardTcp(handle, overlayIp, port);
+            }
+            catch (DllNotFoundException)
+            {
+                return null;
+            }
+            catch (EntryPointNotFoundException ex)
+            {
+                _logger.LogWarning(ex, "Incompatible {Lib} native library.", LibraryName);
+                return null;
+            }
+
             if (localPort <= 0)
-                return Task.FromResult<TunnelEndpoint?>(null);
+                return null;
 
             var endpoint = new TunnelEndpoint("127.0.0.1", localPort);
             _forwards[key] = endpoint;
-            return Task.FromResult<TunnelEndpoint?>(endpoint);
+            return endpoint;
         }
     }
 
@@ -112,10 +197,22 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
             throw new ArgumentException("Private key is empty.", nameof(devicePrivateKeyBase64));
         if (join is null)
             throw new ArgumentNullException(nameof(join));
+        if (string.IsNullOrWhiteSpace(join.OverlayIp))
+            throw new ArgumentException("Overlay IP is missing.", nameof(join));
         if (string.IsNullOrWhiteSpace(join.HubPublicKey))
             throw new ArgumentException("Hub public key is missing.", nameof(join));
         if (string.IsNullOrWhiteSpace(join.HubEndpoint))
             throw new ArgumentException("Hub endpoint is missing.", nameof(join));
+
+        var rawRoutes = !string.IsNullOrWhiteSpace(join.NetworkSubnet)
+            ? join.NetworkSubnet
+            : join.AllowedIps;
+
+        var routes = ParseRoutes(rawRoutes);
+        if (routes.Count == 0)
+            throw new ArgumentException(
+                "Join material does not provide any camera routes (NetworkSubnet or AllowedIps).",
+                nameof(join));
 
         var privHex = Base64KeyToHex(devicePrivateKeyBase64, nameof(devicePrivateKeyBase64));
         var hubHex = Base64KeyToHex(join.HubPublicKey, nameof(join));
@@ -125,18 +222,33 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         sb.Append("public_key=").Append(hubHex).Append('\n');
         sb.Append("endpoint=").Append(join.HubEndpoint.Trim()).Append('\n');
 
-        var allowed = !string.IsNullOrWhiteSpace(join.NetworkSubnet)
-            ? join.NetworkSubnet
-            : !string.IsNullOrWhiteSpace(join.AllowedIps)
-                ? join.AllowedIps
-                : $"{join.OverlayIp}/32";
-        sb.Append("allowed_ip=").Append(allowed.Trim()).Append('\n');
+        foreach (var route in routes)
+            sb.Append("allowed_ip=").Append(route).Append('\n');
 
         if (!string.IsNullOrWhiteSpace(join.HubOverlayIp))
-            sb.Append("allowed_ip=").Append(join.HubOverlayIp.Trim()).Append("/32\n");
+        {
+            var hubRoute = $"{join.HubOverlayIp.Trim()}/32";
+            if (!routes.Contains(hubRoute))
+                sb.Append("allowed_ip=").Append(hubRoute).Append('\n');
+        }
 
         sb.Append("persistent_keepalive_interval=25\n");
         return sb.ToString();
+    }
+
+    private static List<string> ParseRoutes(string? raw)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+
+        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = part.Trim();
+            if (trimmed.Length > 0 && !result.Contains(trimmed))
+                result.Add(trimmed);
+        }
+        return result;
     }
 
     private static string Base64KeyToHex(string b64, string paramName)
@@ -154,7 +266,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         _forwards.Clear();
         if (_handle > 0)
         {
-            try { NativeMethods.streq_wg_close(_handle); }
+            try { _native.Close(_handle); }
             catch (DllNotFoundException) { }
             _handle = 0;
         }
@@ -170,6 +282,23 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         }
     }
 
+    private sealed class PInvokeNativeOverlayLibrary : INativeOverlayLibrary
+    {
+        internal static readonly PInvokeNativeOverlayLibrary Instance = new();
+
+        public int Open(string uapiConfig, string localIp, int mtu) =>
+            NativeMethods.streq_wg_open(uapiConfig, localIp, mtu);
+
+        public int ForwardTcp(int handle, string targetIp, int targetPort) =>
+            NativeMethods.streq_wg_forward_tcp(handle, targetIp, targetPort);
+
+        public int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs) =>
+            NativeMethods.streq_wg_probe_tcp(handle, targetIp, targetPort, timeoutMs);
+
+        public void Close(int handle) =>
+            NativeMethods.streq_wg_close(handle);
+    }
+
     private static class NativeMethods
     {
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
@@ -177,6 +306,9 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         internal static extern int streq_wg_forward_tcp(int handle, string targetIp, int targetPort);
+
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern int streq_wg_probe_tcp(int handle, string targetIp, int targetPort, int timeoutMs);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern void streq_wg_close(int handle);

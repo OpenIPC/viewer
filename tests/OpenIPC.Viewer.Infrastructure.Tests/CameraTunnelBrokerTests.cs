@@ -46,7 +46,7 @@ public sealed class CameraTunnelBrokerTests
     public async Task OpenAsync_falls_back_to_cloud_tunnel_when_overlay_down()
     {
         var streq = new StubStreq(CameraNode);
-        var overlay = new StubOverlay(isUp: false, result: new TunnelEndpoint("127.0.0.1", 49152));
+        var overlay = new StubOverlay(isUp: false, result: null);
         await using var broker = new CameraTunnelBroker(
             streq, new StubSecrets(), NullLogger<CameraTunnelBroker>.Instance, overlay);
 
@@ -54,8 +54,24 @@ public sealed class CameraTunnelBrokerTests
 
         Assert.NotNull(ep);
         Assert.Equal("127.0.0.1", ep!.Host);
-        Assert.NotEqual(49152, ep.Port);
+        Assert.InRange(ep.Port, 1, 65535);
         Assert.Null(overlay.LastTarget);
+    }
+
+    [Fact]
+    public async Task OpenAsync_falls_back_to_cloud_tunnel_when_overlay_peer_unreachable()
+    {
+        var streq = new StubStreq(CameraNode);
+        var overlay = new StubOverlay(isUp: true, result: null);
+        await using var broker = new CameraTunnelBroker(
+            streq, new StubSecrets(), NullLogger<CameraTunnelBroker>.Instance, overlay);
+
+        var ep = await broker.OpenAsync("node_cam1", TunnelService.Rtsp, CancellationToken.None);
+
+        Assert.NotNull(ep);
+        Assert.Equal("127.0.0.1", ep!.Host);
+        Assert.InRange(ep.Port, 1, 65535);
+        Assert.Equal(("10.80.1.2", 554), overlay.LastTarget);
     }
 
     [Fact]

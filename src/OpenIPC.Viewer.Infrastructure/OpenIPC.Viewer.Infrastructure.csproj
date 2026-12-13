@@ -21,4 +21,8 @@
     <ProjectReference Include="..\OpenIPC.Viewer.Core\OpenIPC.Viewer.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenIPC.Viewer.Infrastructure.Tests" />
+  </ItemGroup>
+
 </Project>
