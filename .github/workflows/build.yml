@@ -198,10 +198,25 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # ubuntu-latest can preinstall a newer major SDK (.NET 11), which dotnet picks over 10.0.x
+      # without a global.json — causing `dotnet workload install android` to pull .NET 11 API 37
+      # packs instead of the net10.0-android workload we target.
+      - name: Pin .NET 10 SDK for Android build
+        run: |
+          cat > global.json <<'EOF'
+          {
+            "sdk": {
+              "version": "10.0.100",
+              "rollForward": "latestMinor"
+            }
+          }
+          EOF
+          dotnet --version
+
       - name: Install android workload
         run: |
           for attempt in 1 2 3; do
-            if dotnet workload install android; then
+            if dotnet workload install android --skip-manifest-update; then
               exit 0
             fi
             echo "dotnet workload install android failed (attempt $attempt/3); repairing and retrying..." >&2
