@@ -50,11 +50,14 @@
 
         <WrapPanel ItemSpacing="8" LineSpacing="8" VerticalAlignment="Center">
           <Button Classes="primary" IsVisible="{Binding IsIdle}"
-                  Content="{Binding [Update.Download], Source={x:Static svc:Localizer.Instance}}"
+                  Content="{Binding DownloadButtonText}"
                   Command="{Binding DownloadCommand}" />
           <Button Classes="outline" IsVisible="{Binding IsDownloading}"
                   Content="{Binding [Update.Cancel], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding CancelDownloadCommand}" />
+          <Button Classes="primary" IsVisible="{Binding IsReadyToRestart}"
+                  Content="{Binding [Update.RestartAndUpdate], Source={x:Static svc:Localizer.Instance}}"
+                  Command="{Binding RestartAndUpdateCommand}" />
           <Button Classes="primary" IsVisible="{Binding IsDownloaded}"
                   Content="{Binding [Update.ShowInFolder], Source={x:Static svc:Localizer.Instance}}"
                   Command="{Binding ShowInFolderCommand}" />

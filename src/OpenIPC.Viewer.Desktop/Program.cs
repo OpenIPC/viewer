@@ -10,6 +10,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Velopack install/update/uninstall hooks must run before anything else in Main.
+        // No-op when running from a portable archive or debug output.
+        Velopack.VelopackApp.Build().Run();
+
 #if DEBUG
         // Route System.Diagnostics.Trace (and Avalonia's LogToTrace) to the console
         // so binding warnings and view-layer Trace.WriteLine show up next to Serilog.

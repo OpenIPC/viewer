@@ -89,12 +89,29 @@ public interface IOverlayTunnelController
     /// <summary>True while the local userspace overlay tunnel is connected.</summary>
     bool IsUp { get; }
 
+    /// <summary>True when the native <c>streq_wg</c> library is bundled and loadable on this platform.</summary>
+    bool IsNativeAvailable { get; }
+
+    /// <summary>True while an overlay self-enroll / tunnel startup attempt is currently in flight.</summary>
+    bool IsConnecting { get; }
+
+    /// <summary>This install's assigned overlay IP (e.g. <c>10.80.x.y</c>) while <see cref="IsUp"/> is true.</summary>
+    string? OverlayIp { get; }
+
+    /// <summary>Raised whenever <see cref="IsUp"/>, <see cref="IsConnecting"/>, or <see cref="OverlayIp"/> changes.</summary>
+    event EventHandler? StateChanged;
+
     /// <summary>
     /// Ensures this install is self-enrolled and the userspace WireGuard tunnel is started.
     /// Returns <c>false</c> (without throwing) when signed out, when the native library is not
     /// bundled, or when the coordinator is unreachable.
     /// </summary>
     Task<bool> EnsureStartedAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Tears down any existing tunnel and starts a fresh enrollment / WireGuard overlay session.
+    /// </summary>
+    Task<bool> ReconnectAsync(CancellationToken ct);
 
     /// <summary>
     /// Starts the overlay in the background, observing and logging any failure so callers never
