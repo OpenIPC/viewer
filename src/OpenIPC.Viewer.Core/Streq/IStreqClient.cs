@@ -127,8 +127,43 @@ public interface IStreqClient
     Task<IReadOnlyList<StreqNodeEvent>> GetNodeEventsAsync(string nodeId, DateTimeOffset? from, CancellationToken ct);
 
     /// <summary>
+    /// <c>GET /v1/nodes/{nodeId}/events/summary[?from=&amp;to=&amp;bucketSec=]</c> — bucketed event
+    /// counts and offline spans for the 24h / 7-day timeline strip (T9). Needs <c>view</c>.
+    /// </summary>
+    Task<StreqNodeEventSummary> GetNodeEventsSummaryAsync(
+        string nodeId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int? bucketSec,
+        CancellationToken ct);
+
+    /// <summary>
     /// <c>GET /v1/nodes/{nodeId}/events/{eventId}/snapshot</c> — the JPEG the detector found something
     /// in. Fetched with this app's own session: the picture never rides in the push.
     /// </summary>
     Task<byte[]> GetEventSnapshotAsync(string nodeId, string eventId, CancellationToken ct);
+
+    /// <summary>
+    /// <c>GET /v1/nodes/{nodeId}/events/{eventId}/clip</c> — the stored MP4 event clip (T10), when
+    /// <see cref="StreqNodeEvent.HasClip"/> is true.
+    /// </summary>
+    Task<byte[]> GetEventClipAsync(string nodeId, string eventId, CancellationToken ct);
+
+    /// <summary>
+    /// <c>POST /v1/nodes/{nodeId}/command</c> — queues a one-shot node directive command
+    /// (<c>NightModeOn</c>, <c>NightModeOff</c>, <c>EnableMotion</c>, <c>Restart</c>, <c>Reboot</c>).
+    /// </summary>
+    Task SendNodeCommandAsync(string nodeId, string command, CancellationToken ct);
+
+    /// <summary>
+    /// <c>POST /v1/nodes/self</c> — enrolls this viewer app as a <c>Desktop</c> or <c>App</c> node
+    /// in the account's overlay network and returns its WireGuard join material (Stream D).
+    /// </summary>
+    Task<StreqEnrollResponse> SelfEnrollAsync(StreqSelfEnrollRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// <c>GET /v1/nodes/{nodeId}/map</c> — returns the ACL-filtered peer map for an enrolled
+    /// overlay node (Stream D).
+    /// </summary>
+    Task<StreqNetworkMap> GetNodeMapAsync(string nodeId, CancellationToken ct);
 }

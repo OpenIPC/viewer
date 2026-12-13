@@ -39,6 +39,8 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     private readonly OpenIPC.Viewer.Core.Status.CameraStatusRegistry _statusRegistry;
     private readonly OpenIPC.Viewer.Core.Snapshots.ISnapshotFrameSource _frameSource;
     private readonly OpenIPC.Viewer.Core.Nvr.INvrEventHub? _nvrEvents;
+    private readonly OpenIPC.Viewer.Core.Streq.IStreqClient? _streq;
+    private readonly OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? _enrollment;
     private readonly OpenIPC.Viewer.Core.Persistence.ILayoutRepository _layouts;
     private readonly OpenIPC.Viewer.Core.Persistence.ICameraActionRepository _actionRepo;
     private readonly ICameraActionRunner _actionRunner;
@@ -153,10 +155,14 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         IDialogService dialogs,
         UiModeGate uiMode,
         ILoggerFactory loggerFactory,
-        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null)
+        OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
+        OpenIPC.Viewer.Core.Streq.IStreqClient? streq = null,
+        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null)
     {
         Ui = uiMode;
         _nvrEvents = nvrEvents;
+        _streq = streq;
+        _enrollment = enrollment;
         _directory = directory;
         _coordinator = coordinator;
         _userSettings = userSettings;
@@ -234,6 +240,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         await LoadLayoutsAsync(ct).ConfigureAwait(true);
         await ApplyStartupLayoutOnceAsync().ConfigureAwait(true);
         await RefreshTilesAsync(ct).ConfigureAwait(true);
+        _ = RefreshCloudLastEventsAsync(ct);
     }
 
     private async Task LoadGlobalActionsAsync(CancellationToken ct)
@@ -916,6 +923,41 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         {
             // Grace elapsed and sessions were released — rebuild the grid.
             await LoadAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+    }
+
+    // CLOUD-56: populate each cloud-bound tile's last-event badge from a single GET /v1/nodes call.
+    private async Task RefreshCloudLastEventsAsync(CancellationToken ct)
+    {
+        if (_streq is null || _enrollment is null)
+            return;
+        try
+        {
+            var nodes = await _streq.GetNodesAsync(networkId: null, ct).ConfigureAwait(false);
+            var byNode = new Dictionary<string, OpenIPC.Viewer.Core.Streq.StreqNodeEvent>(StringComparer.Ordinal);
+            foreach (var n in nodes)
+            {
+                if (n.LastEvent is not null)
+                    byNode[n.Id] = n.LastEvent;
+            }
+            if (byNode.Count == 0)
+                return;
+
+            var snapshot = Tiles.ToArray();
+            foreach (var tile in snapshot)
+            {
+                var nodeId = await _enrollment.GetBoundNodeIdAsync(tile.Camera.Id, ct).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(nodeId) && byNode.TryGetValue(nodeId, out var ev))
+                {
+                    var capturedTile = tile;
+                    var capturedEv = ev;
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => capturedTile.SetCloudLastEvent(capturedEv));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Cloud last-event refresh skipped");
         }
     }
 

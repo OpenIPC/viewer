@@ -400,6 +400,197 @@ public class StreqClientTests
         Assert.Equal(403, ex.StatusCode);
     }
 
+    [Fact]
+    public async Task GetEventClip_returns_mp4_bytes()
+    {
+        var mp4 = new byte[] { 0x00, 0x00, 0x00, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p' };
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/n1/events/nev_9/clip", req.RequestUri!.ToString());
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(mp4) };
+        });
+        var client = NewClient(handler, configured: true);
+
+        Assert.Equal(mp4, await client.GetEventClipAsync("n1", "nev_9", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SendNodeCommand_posts_camelCase_command_body()
+    {
+        string? sentBody = null;
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Post, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/n1/command", req.RequestUri!.ToString());
+            sentBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        });
+        var client = NewClient(handler, configured: true);
+
+        await client.SendNodeCommandAsync("n1", "NightModeOn", CancellationToken.None);
+
+        Assert.Equal("""{"command":"NightModeOn"}""", sentBody);
+    }
+
+    [Fact]
+    public async Task GetNodes_deserializes_agentVersion_and_lastEvent_with_sound_levels()
+    {
+        var handler = new StubHandler((_, _) => Json(HttpStatusCode.OK, """
+            [{
+                "id": "n1",
+                "kind": "Camera",
+                "networkId": "net_1",
+                "fabric": "Wireguard",
+                "overlayIp": "10.80.1.2",
+                "state": "Relayed",
+                "agentVersion": "0.3.5",
+                "lastEvent": {
+                    "id": "nev_snd",
+                    "kind": "sound",
+                    "startedAt": "2026-12-12T10:00:00Z",
+                    "endedAt": "2026-12-12T10:00:05Z",
+                    "labels": [],
+                    "hasSnapshot": false,
+                    "hasClip": true,
+                    "levelDb": -14.5,
+                    "thresholdDb": -35.0
+                }
+            }]
+            """));
+        var client = NewClient(handler, configured: true);
+
+        var nodes = await client.GetNodesAsync(null, CancellationToken.None);
+
+        Assert.Single(nodes);
+        Assert.Equal("0.3.5", nodes[0].AgentVersion);
+        Assert.NotNull(nodes[0].LastEvent);
+        Assert.Equal("sound", nodes[0].LastEvent!.Kind);
+        Assert.True(nodes[0].LastEvent!.HasClip);
+        Assert.Equal(-14.5, nodes[0].LastEvent!.LevelDb);
+        Assert.Equal(-35.0, nodes[0].LastEvent!.ThresholdDb);
+    }
+
+    [Fact]
+    public void StreqArchiveUrl_builds_http_range_bridge_url_and_rejects_traversal()
+    {
+        var token = new TunnelToken("tok_abc", new Uri("wss://relay.example.com/t/tok_abc"), "Archive", DateTimeOffset.UtcNow.AddMinutes(1));
+        var url = StreqArchiveUrl.Build(token, "/records/2026-12-12/clip 01.mp4");
+
+        Assert.Equal("https://relay.example.com/a/tok_abc/records/2026-12-12/clip%2001.mp4", url.AbsoluteUri);
+        Assert.Throws<ArgumentException>(() => StreqArchiveUrl.Build(token, "/records/../etc/passwd"));
+    }
+
+    [Fact]
+    public async Task GetNodeEventsSummary_sends_query_and_deserializes_buckets_and_offline()
+    {
+        var from = new DateTimeOffset(2026, 12, 12, 0, 0, 0, TimeSpan.Zero);
+        var to = new DateTimeOffset(2026, 12, 13, 0, 0, 0, TimeSpan.Zero);
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Contains("/v1/nodes/n1/events/summary?", req.RequestUri!.AbsoluteUri);
+            Assert.Contains("bucketSec=3600", req.RequestUri!.AbsoluteUri);
+            return Json(HttpStatusCode.OK, """
+                {
+                    "from": "2026-12-12T00:00:00Z",
+                    "to": "2026-12-13T00:00:00Z",
+                    "bucketSec": 3600,
+                    "buckets": [
+                        { "start": "2026-12-12T00:00:00Z", "motion": 3, "sound": 1, "found": 2 }
+                    ],
+                    "offline": [
+                        { "from": "2026-12-12T02:00:00Z", "to": "2026-12-12T02:15:00Z" }
+                    ]
+                }
+                """);
+        });
+        var client = NewClient(handler, configured: true);
+
+        var summary = await client.GetNodeEventsSummaryAsync("n1", from, to, 3600, CancellationToken.None);
+
+        Assert.Equal(3600, summary.BucketSec);
+        Assert.Single(summary.Buckets);
+        Assert.Equal(3, summary.Buckets[0].Motion);
+        Assert.Equal(1, summary.Buckets[0].Sound);
+        Assert.Equal(2, summary.Buckets[0].Found);
+        Assert.Single(summary.Offline);
+        Assert.NotNull(summary.Offline[0].To);
+    }
+
+    [Fact]
+    public async Task SelfEnroll_posts_camelCase_and_deserializes_join_material()
+    {
+        string? body = null;
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Post, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/self", req.RequestUri!.ToString());
+            body = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return Json(HttpStatusCode.OK, """
+                {
+                    "nodeId": "node_app1",
+                    "networkId": "net_1",
+                    "fabric": "Wireguard",
+                    "join": {
+                        "kind": "Wireguard",
+                        "overlayIp": "10.80.1.9",
+                        "hubEndpoint": "hub.example:51820",
+                        "hubPublicKey": "hubkey==",
+                        "networkSubnet": "10.80.1.0/24",
+                        "hubOverlayIp": "10.80.1.1"
+                    }
+                }
+                """);
+        });
+        var client = NewClient(handler, configured: true);
+
+        var resp = await client.SelfEnrollAsync(
+            new StreqSelfEnrollRequest("pubkey==", "Desktop", "my-pc", AgentVersion: "0.4.0"),
+            CancellationToken.None);
+
+        Assert.Contains("\"devicePublicKey\":\"pubkey==\"", body);
+        Assert.Contains("\"kind\":\"Desktop\"", body);
+        Assert.Equal("node_app1", resp.NodeId);
+        Assert.Equal("10.80.1.9", resp.Join.OverlayIp);
+        Assert.Equal("hub.example:51820", resp.Join.HubEndpoint);
+    }
+
+    [Fact]
+    public async Task GetNodeMap_deserializes_peers()
+    {
+        var handler = new StubHandler((req, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, req.Method);
+            Assert.Equal($"{BaseUrl}/v1/nodes/node_app1/map", req.RequestUri!.ToString());
+            return Json(HttpStatusCode.OK, """
+                {
+                    "network": "net_1",
+                    "fabric": "Wireguard",
+                    "version": 4,
+                    "selfOverlayIp": "10.80.1.9",
+                    "peers": [
+                        {
+                            "node": "node_cam1",
+                            "kind": "Camera",
+                            "overlayIp": "10.80.1.2",
+                            "publicKey": "camkey==",
+                            "state": "Relayed"
+                        }
+                    ]
+                }
+                """);
+        });
+        var client = NewClient(handler, configured: true);
+
+        var map = await client.GetNodeMapAsync("node_app1", CancellationToken.None);
+
+        Assert.Equal(4, map.Version);
+        Assert.Equal("10.80.1.9", map.SelfOverlayIp);
+        Assert.Single(map.Peers);
+        Assert.Equal("10.80.1.2", map.Peers[0].OverlayIp);
+    }
+
     private static StreqClient NewClient(StubHandler handler, bool configured)
     {
         var secrets = new InMemorySecretsStore();

@@ -448,6 +448,13 @@
                             <TextBlock Text="{Binding PathBadge}" Foreground="White"
                                        FontFamily="{StaticResource FontMono}" FontSize="10" FontWeight="SemiBold" />
                           </Border>
+                          <Border Classes="tile-pill"
+                                  HorizontalAlignment="Left"
+                                  IsVisible="{Binding HasCloudLastEvent}">
+                            <TextBlock Text="{Binding CloudLastEventBadge}" Foreground="White"
+                                       FontFamily="{StaticResource FontMono}" FontSize="10"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                          </Border>
                         </StackPanel>
 
                         <Border Grid.Column="1" VerticalAlignment="Top" Classes="tile-badge"

@@ -18,6 +18,9 @@ public enum TunnelService
 
     /// <summary>SSH. The coordinator gives this to the device owner alone.</summary>
     Ssh,
+
+    /// <summary>SD-card archive HTTP Range playback through Streq.Tunnel (T11, verb: view).</summary>
+    Archive,
 }
 
 /// <summary>A local address that reaches a camera service through the cloud.</summary>
@@ -56,4 +59,22 @@ public interface ICameraTunnel
     /// callers should not have to carry it around. <c>null</c> when the camera was never enrolled.
     /// </summary>
     Task<TunnelEndpoint?> OpenForCameraAsync(string cameraId, TunnelService service, CancellationToken ct);
+}
+
+/// <summary>
+/// Userspace WireGuard overlay seam (Stream D, CLOUD-27/CLOUD-28). When a native overlay driver
+/// (e.g. wireguard-go + netstack) is active, <see cref="ICameraTunnel"/> prefers dialing the
+/// node's <c>overlayIp:port</c> directly through this tunnel before falling back to the cloud
+/// WebSocket tunnel.
+/// </summary>
+public interface IOverlayTunnel
+{
+    /// <summary>True while the local userspace overlay tunnel is connected and able to dial peers.</summary>
+    bool IsUp { get; }
+
+    /// <summary>
+    /// Opens (or reuses) a loopback TCP forwarder to <paramref name="overlayIp"/>:<paramref name="port"/>
+    /// inside the overlay network, or returns <c>null</c> if the peer cannot be reached directly.
+    /// </summary>
+    Task<TunnelEndpoint?> OpenTcpForwardAsync(string overlayIp, int port, CancellationToken ct);
 }

@@ -102,7 +102,7 @@ public sealed class CameraEndpointResolver : ICameraEndpoints
     private static int LanPortOf(Camera camera, TunnelService service) => service switch
     {
         TunnelService.Onvif => camera.OnvifPort ?? 80,
-        TunnelService.Http => camera.HttpPort,
+        TunnelService.Http or TunnelService.Archive => camera.HttpPort,
         TunnelService.Ssh => camera.SshPortOrDefault,
         // rtsp:// is not a well-known scheme, so a URI without an explicit port reports -1 rather
         // than 554 — the same trap the router already sidesteps.
