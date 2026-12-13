@@ -214,12 +214,16 @@ jobs:
           dotnet --version
 
       - name: Install android workload
+        env:
+          NUGET_ENHANCED_MAX_NETWORK_RETRIES: '5'
+          NUGET_ENHANCED_NETWORK_RETRY_DELAY_MILLISECONDS: '3000'
         run: |
-          for attempt in 1 2 3; do
-            if dotnet workload install android --skip-manifest-update; then
+          mkdir -p /tmp/dotnet-workload-tmp
+          for attempt in 1 2 3 4 5; do
+            if dotnet workload install android --skip-manifest-update --disable-parallel --temp-dir /tmp/dotnet-workload-tmp; then
               exit 0
             fi
-            echo "dotnet workload install android failed (attempt $attempt/3); repairing and retrying..." >&2
+            echo "dotnet workload install android failed (attempt $attempt/5); repairing and retrying..." >&2
             dotnet workload repair || true
             sleep $((attempt * 15))
           done
