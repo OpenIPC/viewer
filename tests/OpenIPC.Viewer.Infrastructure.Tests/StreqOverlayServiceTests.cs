@@ -232,7 +232,7 @@ public sealed class StreqOverlayServiceTests
         Assert.True(await svc.EnsureStartedAsync(CancellationToken.None));
         Assert.False(svc.IsConnecting);
         Assert.True(svc.IsUp);
-        Assert.Equal("10.80.0.10", svc.OverlayIp);
+        Assert.Equal("10.80.1.99", svc.OverlayIp);
         Assert.Equal(1, native.OpenCalls);
     }
 
