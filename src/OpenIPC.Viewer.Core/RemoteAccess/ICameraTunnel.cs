@@ -105,3 +105,38 @@ public interface IOverlayTunnelController
     /// <summary>Tears down the active userspace WireGuard tunnel (e.g. on sign-out).</summary>
     void Stop();
 }
+
+/// <summary>WireGuard handshake &amp; traffic counters for one direct peer (Stream D / CLOUD-30).</summary>
+public sealed record OverlayPeerHandshake(DateTimeOffset? LastHandshakeUtc, long RxBytes);
+
+/// <summary>
+/// Direct P2P peer-programming seam on top of the userspace WireGuard overlay (Stream D / CLOUD-30).
+/// Adding a peer with its own <c>/32</c> takes that address away from the hub's subnet route by
+/// longest-prefix match, and removing it restores the hub route with zero unreachable window.
+/// </summary>
+public interface IOverlayP2pDriver
+{
+    /// <summary>True while the local userspace overlay handle is open.</summary>
+    bool IsUp { get; }
+
+    /// <summary>Monotonic identity of the active native tunnel handle, used to prevent stale session mutations.</summary>
+    long SessionEpoch { get; }
+
+    /// <summary>UDP port bound by the local WireGuard socket (shared with STUN priming).</summary>
+    int ListenPort { get; }
+
+    /// <summary>
+    /// Stages a peer endpoint with an aggressive keepalive (1s) and NO <c>/32</c> route so an
+    /// authenticated handshake is initiated without interrupting working hub-routed traffic.
+    /// </summary>
+    bool TryStagePeerProbe(long expectedEpoch, string peerPublicKeyBase64, string endpoint);
+
+    /// <summary>Commits a verified direct peer with its <c>/32</c> route and 25s keepalive.</summary>
+    bool TrySetDirectPeer(long expectedEpoch, string peerPublicKeyBase64, string peerOverlayIp, string endpoint);
+
+    /// <summary>Removes a peer from the specified tunnel epoch, restoring the hub subnet route.</summary>
+    bool TryRemovePeer(long expectedEpoch, string peerPublicKeyBase64);
+
+    /// <summary>Reads the peer's latest WireGuard handshake timestamp and received-byte counter.</summary>
+    OverlayPeerHandshake? TryGetPeerHandshake(long expectedEpoch, string peerPublicKeyBase64);
+}

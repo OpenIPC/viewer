@@ -78,6 +78,59 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-ffmpeg.ps1
 
+      # Userspace WireGuard + netstack C-shared library (Stream D / CLOUD-27/30).
+      # Built per desktop RID so the packaged app carries runtimes/<rid>/native/streq_wg.*
+      # automatically via OpenIPC.Viewer.Video.csproj Content links.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.6'
+          cache: false
+
+      - name: Build streq_wg native library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Push-Location tools/streq-wg
+          $modFlag = '-mod=readonly'
+          if (-not (Test-Path go.sum)) {
+            go mod tidy
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $modFlag = '-mod=mod'
+          }
+          go test $modFlag ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path ../../runtimes/win-x64/native | Out-Null
+          $env:CGO_ENABLED = '1'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          go build $modFlag -buildmode=c-shared -o ../../runtimes/win-x64/native/streq_wg.dll .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Force -ErrorAction SilentlyContinue ../../runtimes/win-x64/native/streq_wg.h
+          Pop-Location
+
+      - name: Build streq_wg native library (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cd tools/streq-wg
+          mod_flag="-mod=readonly"
+          if [ ! -f go.sum ]; then go mod tidy; mod_flag="-mod=mod"; fi
+          go test "$mod_flag" ./...
+          mkdir -p ../../runtimes/linux-x64/native
+          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build "$mod_flag" -buildmode=c-shared -o ../../runtimes/linux-x64/native/libstreq_wg.so .
+          rm -f ../../runtimes/linux-x64/native/libstreq_wg.h
+
+      - name: Build streq_wg native library (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cd tools/streq-wg
+          mod_flag="-mod=readonly"
+          if [ ! -f go.sum ]; then go mod tidy; mod_flag="-mod=mod"; fi
+          go test "$mod_flag" ./...
+          mkdir -p ../../runtimes/osx-arm64/native
+          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build "$mod_flag" -buildmode=c-shared -o ../../runtimes/osx-arm64/native/libstreq_wg.dylib .
+          rm -f ../../runtimes/osx-arm64/native/libstreq_wg.dylib.h ../../runtimes/osx-arm64/native/libstreq_wg.h
+
       # Mobile heads (Android/iOS) need workloads not installed on these
       # runners and build in their own jobs — so the desktop matrix uses a
       # solution that excludes them. The shared App project still multi-targets
@@ -145,8 +198,36 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # ubuntu-latest can preinstall a newer major SDK (.NET 11), which dotnet picks over 10.0.x
+      # without a global.json — causing `dotnet workload install android` to pull .NET 11 API 37
+      # packs instead of the net10.0-android workload we target.
+      - name: Pin .NET 10 SDK for Android build
+        run: |
+          cat > global.json <<'EOF'
+          {
+            "sdk": {
+              "version": "10.0.100",
+              "rollForward": "latestMinor"
+            }
+          }
+          EOF
+          dotnet --version
+
       - name: Install android workload
-        run: dotnet workload install android
+        env:
+          NUGET_ENHANCED_MAX_NETWORK_RETRIES: '5'
+          NUGET_ENHANCED_NETWORK_RETRY_DELAY_MILLISECONDS: '3000'
+        run: |
+          mkdir -p /tmp/dotnet-workload-tmp
+          for attempt in 1 2 3 4 5; do
+            if dotnet workload install android --skip-manifest-update --disable-parallel --temp-dir /tmp/dotnet-workload-tmp; then
+              exit 0
+            fi
+            echo "dotnet workload install android failed (attempt $attempt/5); repairing and retrying..." >&2
+            dotnet workload repair || true
+            sleep $((attempt * 15))
+          done
+          exit 1
 
       # FFmpeg .so build is the long pole (~15 min per ABI) — cache the output
       # dirs for every ABI in one entry. Key on FFmpeg version + NDK version
@@ -311,7 +392,16 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Install ios workload
-        run: dotnet workload install ios
+        run: |
+          for attempt in 1 2 3; do
+            if dotnet workload install ios; then
+              exit 0
+            fi
+            echo "dotnet workload install ios failed (attempt $attempt/3); repairing and retrying..." >&2
+            dotnet workload repair || true
+            sleep $((attempt * 15))
+          done
+          exit 1
 
       # iOS Release builds for the device RID (ios-arm64), so restore must be
       # RID-specific or the assets file won't have a net10.0-ios/ios-arm64
