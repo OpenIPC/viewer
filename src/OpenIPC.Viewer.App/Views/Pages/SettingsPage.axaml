@@ -1291,6 +1291,9 @@
                                     <MenuItem Header="{Binding [Settings.Streq.Bulk.Connect], Source={x:Static svc:Localizer.Instance}}"
                                               IsVisible="{Binding IsLanOnly}"
                                               Command="{Binding ToggleConnectCommand}" />
+                                    <MenuItem Header="{Binding [Settings.Streq.Cam.EnableMotion], Source={x:Static svc:Localizer.Instance}}"
+                                              IsVisible="{Binding IsCloud}"
+                                              Command="{Binding EnableMotionCommand}" />
                                     <MenuItem Header="{Binding [Settings.Streq.Cam.ChangeNode], Source={x:Static svc:Localizer.Instance}}"
                                               IsVisible="{Binding IsBound}"
                                               Command="{Binding ToggleConnectCommand}" />
@@ -1392,9 +1395,12 @@
                               </StackPanel>
                             </Border>
 
-                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatus}"
+                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatusError}"
                                        FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
                                        Foreground="{StaticResource DangerBrush}" />
+                            <TextBlock Text="{Binding Status}" IsVisible="{Binding HasStatusInfo}"
+                                       FontSize="{StaticResource FontSizeSm}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource SuccessBrush}" />
                           </StackPanel>
                         </Border>
                       </DataTemplate>

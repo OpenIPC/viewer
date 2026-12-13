@@ -1,0 +1,116 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"testing"
+	"time"
+)
+
+func TestProxyConnPreservesDelayedReplyAfterClientHalfClose(t *testing.T) {
+	// Simulated camera server: reads until client EOF, waits briefly, then replies.
+	backendLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen backend: %v", err)
+	}
+	defer backendLn.Close()
+
+	go func() {
+		srvConn, err := backendLn.Accept()
+		if err != nil {
+			return
+		}
+		defer srvConn.Close()
+
+		req, err := io.ReadAll(srvConn)
+		if err != nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+		_, _ = srvConn.Write(append([]byte("reply:"), req...))
+	}()
+
+	var dialer net.Dialer
+	inst := newTunnelInstance(nil, nil, dialer.DialContext)
+	defer inst.close()
+
+	frontLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen frontend: %v", err)
+	}
+	if !inst.addListener(frontLn) {
+		t.Fatal("addListener returned false on open instance")
+	}
+	go acceptLoop(inst, frontLn, backendLn.Addr().String())
+
+	client, err := net.Dial("tcp", frontLn.Addr().String())
+	if err != nil {
+		t.Fatalf("dial frontend: %v", err)
+	}
+	defer client.Close()
+
+	if _, err := client.Write([]byte("ping")); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("half-close write: %v", err)
+	}
+
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	got, err := io.ReadAll(client)
+	if err != nil {
+		t.Fatalf("read reply: %v", err)
+	}
+	if !bytes.Equal(got, []byte("reply:ping")) {
+		t.Fatalf("got %q, want %q", string(got), "reply:ping")
+	}
+}
+
+func TestCloseTerminatesActiveClientsAndCancelsPendingDial(t *testing.T) {
+	dialStarted := make(chan struct{})
+	dialCanceled := make(chan struct{})
+
+	inst := newTunnelInstance(nil, nil, func(ctx context.Context, network, addr string) (net.Conn, error) {
+		close(dialStarted)
+		<-ctx.Done()
+		close(dialCanceled)
+		return nil, ctx.Err()
+	})
+
+	frontLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen frontend: %v", err)
+	}
+	if !inst.addListener(frontLn) {
+		t.Fatal("addListener returned false")
+	}
+	go acceptLoop(inst, frontLn, "10.80.1.2:554")
+
+	client, err := net.Dial("tcp", frontLn.Addr().String())
+	if err != nil {
+		t.Fatalf("dial frontend: %v", err)
+	}
+	defer client.Close()
+
+	select {
+	case <-dialStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("proxy did not start dialing")
+	}
+
+	inst.close()
+
+	select {
+	case <-dialCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close did not cancel pending dial")
+	}
+
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 1)
+	if _, err := client.Read(buf); err == nil {
+		t.Fatal("expected client socket to be closed after tunnel shutdown")
+	}
+}
