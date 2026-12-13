@@ -171,7 +171,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VER="${GITHUB_REF_NAME#v}"
           else
-            VER="0.0.0-ci.${GITHUB_RUN_NUMBER}"
+            VER="0.0.2-ci.${GITHUB_RUN_NUMBER}"
           fi
           echo "VPK_VERSION=$VER" >> "$GITHUB_ENV"
 
