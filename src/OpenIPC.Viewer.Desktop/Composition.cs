@@ -88,6 +88,11 @@ internal static class Composition
         }
         services.AddSingleton<OpenIPC.Viewer.Core.Notifications.INotificationService, DesktopNotificationService>();
 
+        // Self-replacing desktop auto-updater (Velopack, Phase 11.5).
+        // Inactive (IsInstalled == false) on portable zips and dev runs, where UpdateService
+        // falls back to the archive download banner.
+        services.AddSingleton<OpenIPC.Viewer.Core.Updates.ISelfUpdater, Updates.VelopackSelfUpdater>();
+
         services.AddSharedServices();
 
         // Splash/startup VM — desktop-only; runs migrations + ingestion with a

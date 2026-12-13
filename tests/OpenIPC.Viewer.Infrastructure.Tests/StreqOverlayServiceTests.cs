@@ -213,6 +213,29 @@ public sealed class StreqOverlayServiceTests
         Assert.False(svc2.IsUp);
     }
 
+    [Fact]
+    public async Task EnsureStartedAsync_synchronous_signed_out_completion_does_not_stick_IsConnecting_or_block_sign_in()
+    {
+        var streq = new FakeStreqClient();
+        var secrets = new DictSecretsStore(); // synchronous GetAsync, no bearer stored yet
+        var native = new StubNativeLib();
+        using var tunnel = new NativeOverlayTunnel(NullLogger<NativeOverlayTunnel>.Instance, native);
+        using var svc = new StreqOverlayService(streq, secrets, tunnel, NullLogger<StreqOverlayService>.Instance);
+
+        // Signed-out startup returns synchronously with false — must not cache a completed _inFlight task.
+        Assert.False(await svc.EnsureStartedAsync(CancellationToken.None));
+        Assert.False(svc.IsConnecting);
+        Assert.False(svc.IsUp);
+
+        // Signing in afterwards must run a fresh startup attempt and bring the overlay up.
+        await secrets.SetAsync(StreqSecretKeys.Bearer, "tok_after_signin", CancellationToken.None);
+        Assert.True(await svc.EnsureStartedAsync(CancellationToken.None));
+        Assert.False(svc.IsConnecting);
+        Assert.True(svc.IsUp);
+        Assert.Equal("10.80.1.99", svc.OverlayIp);
+        Assert.Equal(1, native.OpenCalls);
+    }
+
     private sealed class StubNativeLib : INativeOverlayLibrary
     {
         public bool IsAvailable { get; set; } = true;

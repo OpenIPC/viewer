@@ -442,7 +442,9 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         ILogger<SettingsPageViewModel> logger,
         CloudCameraSyncService? cloudCameras = null,
         IStreqPush? push = null,
-        NvrSettingsViewModel? nvr = null)
+        NvrSettingsViewModel? nvr = null,
+        OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController? overlay = null,
+        OpenIPC.Viewer.Core.Video.LiveStreamCoordinator? streams = null)
     {
         Nvr = nvr;
         _cloudCameras = cloudCameras;
@@ -450,6 +452,16 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         if (push is not null)
             push.StateChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(UpdatePushStatus);
         UpdatePushStatus();
+        _overlay = overlay;
+        _streams = streams;
+        if (overlay is not null)
+            overlay.StateChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(UpdateOverlayStatus);
+        Localizer.Instance.PropertyChanged += (_, _) =>
+        {
+            UpdatePushStatus();
+            UpdateOverlayStatus();
+        };
+        UpdateOverlayStatus();
         _settings = settings;
         _fs = fs;
         _dialogs = dialogs;
@@ -588,7 +600,11 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             _streqNodes = null;
             await LoadStreqCamerasAsync().ConfigureAwait(true);
         }
-        finally { StreqIsBusy = false; }
+        finally
+        {
+            StreqIsBusy = false;
+            UpdateOverlayStatus();
+        }
     }
 
     private void ApplyStreqAccount(AccountInfo account)
@@ -907,11 +923,110 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
 
     private readonly CloudCameraSyncService? _cloudCameras;
     private readonly IStreqPush? _push;
+    private readonly OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController? _overlay;
+    private readonly OpenIPC.Viewer.Core.Video.LiveStreamCoordinator? _streams;
 
     /// <summary>Whether this platform can receive cloud alerts at all; the line is hidden where it cannot.</summary>
     [ObservableProperty] private bool _showPushStatus;
 
     [ObservableProperty] private string _pushStatusText = "";
+
+    /// <summary>Shown in Settings → Cloud while signed in so the user can see Direct Overlay vs Cloud Tunnel fallback.</summary>
+    [ObservableProperty] private bool _showStreqOverlayStatus;
+    [ObservableProperty] private bool _streqOverlayIsUp;
+    [ObservableProperty] private bool _streqOverlayIsConnecting;
+    [ObservableProperty] private bool _streqOverlayIsFallback;
+    [ObservableProperty] private bool _streqOverlayCanReconnect;
+    [ObservableProperty] private string _streqOverlayTitleText = "";
+    [ObservableProperty] private string _streqOverlayDetailText = "";
+
+    private void UpdateOverlayStatus()
+    {
+        var loc = Localizer.Instance;
+        if (_overlay is null)
+        {
+            ShowStreqOverlayStatus = false;
+            StreqOverlayIsUp = false;
+            StreqOverlayIsConnecting = false;
+            StreqOverlayIsFallback = false;
+            StreqOverlayCanReconnect = false;
+            StreqOverlayTitleText = "";
+            StreqOverlayDetailText = "";
+            return;
+        }
+
+        ShowStreqOverlayStatus = true;
+        var isUp = _overlay.IsUp;
+        var isConnecting = _overlay.IsConnecting;
+        var isNative = _overlay.IsNativeAvailable;
+        var ip = _overlay.OverlayIp;
+        var isOffline = StreqIsOffline;
+
+        StreqOverlayIsUp = isUp && !isOffline;
+        StreqOverlayIsConnecting = !isUp && isConnecting && !isOffline;
+        StreqOverlayIsFallback = !StreqOverlayIsUp && !StreqOverlayIsConnecting;
+        StreqOverlayCanReconnect = isNative;
+        ReconnectStreqOverlayCommand.NotifyCanExecuteChanged();
+
+        if (isOffline)
+        {
+            StreqOverlayTitleText = loc["Settings.Streq.Overlay.Offline"];
+            StreqOverlayDetailText = loc["Settings.Streq.Overlay.OfflineDetail"];
+        }
+        else if (isUp)
+        {
+            StreqOverlayTitleText = loc["Settings.Streq.Overlay.Direct"];
+            StreqOverlayDetailText = !string.IsNullOrWhiteSpace(ip)
+                ? string.Format(CultureInfo.CurrentCulture, loc["Settings.Streq.Overlay.DirectDetail"], ip)
+                : "WireGuard";
+        }
+        else if (isConnecting)
+        {
+            StreqOverlayTitleText = loc["Settings.Streq.Overlay.Connecting"];
+            StreqOverlayDetailText = loc["Settings.Streq.Overlay.ConnectingDetail"];
+        }
+        else
+        {
+            StreqOverlayTitleText = loc["Settings.Streq.Overlay.Fallback"];
+            StreqOverlayDetailText = isNative
+                ? loc["Settings.Streq.Overlay.FallbackDetail"]
+                : loc["Settings.Streq.Overlay.UnavailableDetail"];
+        }
+    }
+
+    private bool CanReconnectStreqOverlay() =>
+        _overlay is { IsNativeAvailable: true } && !StreqOverlayIsConnecting && !StreqIsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanReconnectStreqOverlay))]
+    private async Task ReconnectStreqOverlayAsync()
+    {
+        if (_overlay is null)
+            return;
+
+        StreqOverlayIsConnecting = true;
+        StreqOverlayIsUp = false;
+        StreqOverlayIsFallback = false;
+        ReconnectStreqOverlayCommand.NotifyCanExecuteChanged();
+        try
+        {
+            await _overlay.ReconnectAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Manual direct overlay reconnect failed.");
+        }
+        finally
+        {
+            UpdateOverlayStatus();
+            // Re-resolve active live camera endpoints after reconnect (whether the new overlay
+            // came up or failed and cameras need to fall back to the cloud tunnel).
+            if (_streams is not null)
+            {
+                try { await _streams.InvalidateAllAsync().ConfigureAwait(true); }
+                catch (Exception ex) { _logger.LogWarning(ex, "InvalidateAllAsync after overlay reconnect failed."); }
+            }
+        }
+    }
 
     private void UpdatePushStatus()
     {

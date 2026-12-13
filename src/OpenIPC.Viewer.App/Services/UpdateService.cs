@@ -32,6 +32,7 @@ public sealed class UpdateService
 
     private readonly IUpdateFeed? _feed;
     private readonly IUpdateDownloader _downloader;
+    private readonly ISelfUpdater? _selfUpdater;
     private readonly UserSettingsService _settings;
     private readonly ILogger<UpdateService> _logger;
     private bool _backgroundStarted;
@@ -45,23 +46,28 @@ public sealed class UpdateService
         IUpdateFeed? feed,
         IUpdateDownloader downloader,
         UserSettingsService settings,
-        ILogger<UpdateService> logger)
+        ILogger<UpdateService> logger,
+        ISelfUpdater? selfUpdater = null)
     {
         _feed = feed;
         _downloader = downloader;
+        _selfUpdater = selfUpdater;
         _settings = settings;
         _logger = logger;
         AppVersion.TryParse(VersionText, out var current);
         Current = current;
     }
 
-    public bool IsEnabled => _feed is not null;
-    public string? FeedName => _feed?.DisplayName;
-    public bool SupportsInAppDownload => _downloader.SupportsInAppDownload;
+    /// <summary>True when running as a Velopack-installed desktop app that can self-update in place.</summary>
+    public bool UsesSelfUpdater => _selfUpdater?.IsInstalled == true;
+
+    public bool IsEnabled => UsesSelfUpdater || _feed is not null;
+    public string? FeedName => UsesSelfUpdater ? _selfUpdater!.DisplayName : _feed?.DisplayName;
+    public bool SupportsInAppDownload => UsesSelfUpdater || _downloader.SupportsInAppDownload;
 
     // An asset without a published hash goes to the browser like an APK does: the in-app
     // download promises a verified file and can't keep that promise without one.
-    public bool CanDownloadInApp => SupportsInAppDownload && AvailableAsset?.Sha256 is not null;
+    public bool CanDownloadInApp => UsesSelfUpdater || (SupportsInAppDownload && AvailableAsset?.Sha256 is not null);
 
     // Same git-derived string as Settings → About. Null when it doesn't parse (a build from a tree
     // without tags): such a build is never told it is out of date.
@@ -73,13 +79,15 @@ public sealed class UpdateService
     /// <summary>The release the banner offers, or null.</summary>
     public UpdateRelease? Available { get; private set; }
     public UpdateAsset? AvailableAsset { get; private set; }
+    /// <summary>The Velopack offer bound to <see cref="Available"/>, or null when using archive feeds.</summary>
+    public SelfUpdateInfo? AvailableSelfUpdate { get; private set; }
 
     public event EventHandler? Changed;
 
     /// <summary>Starts the launch check and the daily re-check. Idempotent.</summary>
     public void StartBackgroundChecks()
     {
-        if (_backgroundStarted || _feed is null) return;
+        if (_backgroundStarted || !IsEnabled) return;
         _backgroundStarted = true;
         _ = BackgroundLoopAsync();
     }
@@ -109,8 +117,13 @@ public sealed class UpdateService
     /// </summary>
     public async Task<UpdateCheckOutcome> CheckAsync(bool manual, CancellationToken ct)
     {
-        if (_feed is null) return new UpdateCheckOutcome(UpdateCheckStatus.Disabled);
+        if (!IsEnabled) return new UpdateCheckOutcome(UpdateCheckStatus.Disabled);
         var generation = ++_generation;
+
+        if (UsesSelfUpdater)
+            return await CheckViaSelfUpdaterAsync(manual, generation, ct).ConfigureAwait(true);
+
+        if (_feed is null) return new UpdateCheckOutcome(UpdateCheckStatus.Disabled);
 
         UpdateRelease? latest;
         try
@@ -177,9 +190,64 @@ public sealed class UpdateService
             ? _downloader.DownloadAsync(asset, progress, ct)
             : throw new InvalidOperationException("No update is available.");
 
+    public Task DownloadSelfUpdateAsync(SelfUpdateInfo update, IProgress<double>? progress, CancellationToken ct) =>
+        UsesSelfUpdater
+            ? _selfUpdater!.DownloadUpdatesAsync(update, progress, ct)
+            : throw new InvalidOperationException("Self-updater is not active for this installation.");
+
+    public void ApplySelfUpdateAndRestart(SelfUpdateInfo update)
+    {
+        if (!UsesSelfUpdater)
+            throw new InvalidOperationException("Self-updater is not active for this installation.");
+        _selfUpdater!.ApplyUpdatesAndRestart(update);
+    }
+
+    private async Task<UpdateCheckOutcome> CheckViaSelfUpdaterAsync(bool manual, int generation, CancellationToken ct)
+    {
+        SelfUpdateInfo? info;
+        try
+        {
+            info = await _selfUpdater!.CheckForUpdatesAsync(ct).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _logger.LogInformation("Self-update check against {Feed} failed: {Error}", _selfUpdater!.DisplayName, ex.Message);
+            return new UpdateCheckOutcome(UpdateCheckStatus.Failed, Error: ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Self-update check against {Feed} failed", _selfUpdater!.DisplayName);
+            return new UpdateCheckOutcome(UpdateCheckStatus.Failed, Error: ex.Message);
+        }
+
+        var superseded = generation != _generation;
+        if (info is null || (Current is not null && info.Version <= Current))
+        {
+            _logger.LogInformation("Self-update check: {Current} is current ({Feed})",
+                VersionText, _selfUpdater!.DisplayName);
+            if (!superseded) Publish(null, null, null);
+            return new UpdateCheckOutcome(UpdateCheckStatus.UpToDate);
+        }
+
+        var release = new UpdateRelease(
+            Version: info.Version,
+            PageUrl: info.ReleasePageUrl,
+            PublishedAt: null,
+            Assets: Array.Empty<UpdateAsset>());
+
+        _logger.LogInformation("Self-update available: {Current} → {Latest} ({Feed})",
+            VersionText, release.Version, _selfUpdater!.DisplayName);
+        var latestText = release.Version.ToString();
+        var skipped = !manual
+            && (string.Equals(_settings.Current.SkippedUpdateVersion, latestText, StringComparison.Ordinal)
+                || string.Equals(_skippedVersion, latestText, StringComparison.Ordinal));
+        if (!superseded) Publish(skipped ? null : release, null, skipped ? null : info, force: manual);
+        return new UpdateCheckOutcome(UpdateCheckStatus.Available, release);
+    }
+
     // force: a manual check re-raises Changed even for the release already on offer, so a banner
     // closed with "Later" comes back when the user asks.
-    private void Publish(UpdateRelease? release, UpdateAsset? asset, bool force = false)
+    private void Publish(UpdateRelease? release, UpdateAsset? asset, SelfUpdateInfo? selfUpdate = null, bool force = false)
     {
         // The same release from a re-check keeps its objects, so the banner keeps its state
         // (a download in flight, the saved file).
@@ -190,6 +258,7 @@ public sealed class UpdateService
         {
             Available = release;
             AvailableAsset = asset;
+            AvailableSelfUpdate = selfUpdate;
         }
         else if (!force) return;
         Changed?.Invoke(this, EventArgs.Empty);

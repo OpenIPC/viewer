@@ -31,6 +31,9 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
     private long _activeGeneration;
     private Task<bool>? _inFlight;
     private long _inFlightGeneration;
+    private long _inFlightAttemptId;
+    private long _nextAttemptId;
+    private string? _overlayIp;
     private bool _disposed;
 
     public StreqOverlayService(
@@ -62,6 +65,37 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         }
     }
 
+    public bool IsNativeAvailable => _tunnel.IsNativeAvailable;
+
+    public bool IsConnecting
+    {
+        get
+        {
+            lock (_stateLock)
+                return !_disposed && _inFlight is { IsCompleted: false } && _inFlightGeneration == _generation;
+        }
+    }
+
+    public string? OverlayIp
+    {
+        get
+        {
+            lock (_stateLock)
+                return !_disposed && _activeGeneration == _generation && _tunnel.IsUp ? _overlayIp : null;
+        }
+    }
+
+    public event EventHandler? StateChanged;
+
+    private void RaiseStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    public Task<bool> ReconnectAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Stop();
+        return EnsureStartedAsync(ct);
+    }
+
     public void StartInBackground()
     {
         _ = RunBackgroundAsync();
@@ -91,6 +125,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             return Task.FromResult(false);
 
         Task<bool> task;
+        var startedNew = false;
         lock (_stateLock)
         {
             if (_disposed)
@@ -99,24 +134,33 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             if (_activeGeneration == _generation && _tunnel.IsUp)
                 return Task.FromResult(true);
 
-            if (_inFlight is not null && _inFlightGeneration == _generation)
+            if (_inFlight is { IsCompleted: false } && _inFlightGeneration == _generation)
             {
                 task = _inFlight;
             }
             else
             {
                 var gen = _generation;
+                var attemptId = ++_nextAttemptId;
                 var sessionToken = _sessionCts.Token;
-                task = StartCoreAsync(gen, sessionToken, ct);
-                _inFlight = task;
-                _inFlightGeneration = gen;
+                task = StartCoreAsync(gen, attemptId, sessionToken, ct);
+                if (!task.IsCompleted)
+                {
+                    _inFlight = task;
+                    _inFlightGeneration = gen;
+                    _inFlightAttemptId = attemptId;
+                    startedNew = true;
+                }
             }
         }
+
+        if (startedNew)
+            RaiseStateChanged();
 
         return ct.CanBeCanceled ? task.WaitAsync(ct) : task;
     }
 
-    private async Task<bool> StartCoreAsync(long gen, CancellationToken sessionToken, CancellationToken callerCt)
+    private async Task<bool> StartCoreAsync(long gen, long attemptId, CancellationToken sessionToken, CancellationToken callerCt)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionToken, callerCt);
         var ct = linked.Token;
@@ -218,6 +262,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
                     return false;
                 }
                 _activeGeneration = gen;
+                _overlayIp = enrolled.Join.OverlayIp;
             }
 
             if (_p2p is not null && _hub is not null && !string.IsNullOrWhiteSpace(enrolled.NodeId))
@@ -250,11 +295,18 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         }
         finally
         {
+            var notify = false;
             lock (_stateLock)
             {
-                if (_inFlightGeneration == gen)
+                if (_inFlightAttemptId == attemptId)
+                {
                     _inFlight = null;
+                    _inFlightAttemptId = 0;
+                    notify = true;
+                }
             }
+            if (notify)
+                RaiseStateChanged();
         }
     }
 
@@ -268,7 +320,9 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
 
             _generation++;
             _activeGeneration = 0;
+            _overlayIp = null;
             _inFlight = null;
+            _inFlightAttemptId = 0;
             oldCts = _sessionCts;
             _sessionCts = new CancellationTokenSource();
         }
@@ -276,6 +330,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         CancelAndDispose(oldCts);
         _p2p?.Reset();
         _tunnel.Stop();
+        RaiseStateChanged();
     }
 
     private void StartP2pHubInBackground(string nodeId, int listenPort, CancellationToken sessionToken)
@@ -338,7 +393,9 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             _disposed = true;
             _generation++;
             _activeGeneration = 0;
+            _overlayIp = null;
             _inFlight = null;
+            _inFlightAttemptId = 0;
             oldCts = _sessionCts;
         }
 

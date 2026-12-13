@@ -1025,6 +1025,32 @@
                 </Grid>
               </Border>
 
+              <!-- Direct WireGuard overlay vs Cloud Tunnel fallback + manual reconnect. -->
+              <Border Classes="cloud-card" IsVisible="{Binding ShowStreqOverlayStatus}">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="3" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                      <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                               Fill="{StaticResource SuccessBrush}" IsVisible="{Binding StreqOverlayIsUp}" />
+                      <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                               Fill="{StaticResource AccentBrush}" IsVisible="{Binding StreqOverlayIsConnecting}" />
+                      <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                               Fill="{StaticResource WarningBrush}" IsVisible="{Binding StreqOverlayIsFallback}" />
+                      <TextBlock Text="{Binding StreqOverlayTitleText}"
+                                 FontWeight="SemiBold"
+                                 Foreground="{StaticResource TextPrimaryBrush}" />
+                    </StackPanel>
+                    <TextBlock Classes="meta" TextWrapping="Wrap"
+                               Text="{Binding StreqOverlayDetailText}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="outlined" VerticalAlignment="Center"
+                          IsVisible="{Binding StreqOverlayCanReconnect}"
+                          Command="{Binding ReconnectStreqOverlayCommand}"
+                          Content="{Binding [Settings.Streq.Overlay.Reconnect], Source={x:Static svc:Localizer.Instance}}"
+                          Foreground="{StaticResource TextSecondaryBrush}" />
+                </Grid>
+              </Border>
+
               <!-- The account's cameras, brought in by themselves: opt-in, and says what it costs. -->
               <StackPanel Spacing="8">
                 <CheckBox IsChecked="{Binding CloudCameraSyncEnabled}"

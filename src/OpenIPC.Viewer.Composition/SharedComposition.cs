@@ -423,7 +423,8 @@ public static class SharedComposition
                 new System.Net.Http.HttpClient { Timeout = System.TimeSpan.FromSeconds(20) }),
             sp.GetRequiredService<OpenIPC.Viewer.Core.Updates.IUpdateDownloader>(),
             sp.GetRequiredService<UserSettingsService>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UpdateService>>()));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<UpdateService>>(),
+            sp.GetService<OpenIPC.Viewer.Core.Updates.ISelfUpdater>()));
         services.AddSingleton<UpdateBannerViewModel>();
 
         // ViewModels — singletons so navigation preserves state across
