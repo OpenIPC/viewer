@@ -443,7 +443,8 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         CloudCameraSyncService? cloudCameras = null,
         IStreqPush? push = null,
         NvrSettingsViewModel? nvr = null,
-        OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController? overlay = null)
+        OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController? overlay = null,
+        OpenIPC.Viewer.Core.Video.LiveStreamCoordinator? streams = null)
     {
         Nvr = nvr;
         _cloudCameras = cloudCameras;
@@ -452,6 +453,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
             push.StateChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(UpdatePushStatus);
         UpdatePushStatus();
         _overlay = overlay;
+        _streams = streams;
         if (overlay is not null)
             overlay.StateChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(UpdateOverlayStatus);
         Localizer.Instance.PropertyChanged += (_, _) =>
@@ -922,6 +924,7 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
     private readonly CloudCameraSyncService? _cloudCameras;
     private readonly IStreqPush? _push;
     private readonly OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController? _overlay;
+    private readonly OpenIPC.Viewer.Core.Video.LiveStreamCoordinator? _streams;
 
     /// <summary>Whether this platform can receive cloud alerts at all; the line is hidden where it cannot.</summary>
     [ObservableProperty] private bool _showPushStatus;
@@ -957,14 +960,20 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         var isConnecting = _overlay.IsConnecting;
         var isNative = _overlay.IsNativeAvailable;
         var ip = _overlay.OverlayIp;
+        var isOffline = StreqIsOffline;
 
-        StreqOverlayIsUp = isUp;
-        StreqOverlayIsConnecting = !isUp && isConnecting;
-        StreqOverlayIsFallback = !isUp && !isConnecting;
+        StreqOverlayIsUp = isUp && !isOffline;
+        StreqOverlayIsConnecting = !isUp && isConnecting && !isOffline;
+        StreqOverlayIsFallback = !StreqOverlayIsUp && !StreqOverlayIsConnecting;
         StreqOverlayCanReconnect = isNative;
         ReconnectStreqOverlayCommand.NotifyCanExecuteChanged();
 
-        if (isUp)
+        if (isOffline)
+        {
+            StreqOverlayTitleText = loc["Settings.Streq.Overlay.Offline"];
+            StreqOverlayDetailText = loc["Settings.Streq.Overlay.OfflineDetail"];
+        }
+        else if (isUp)
         {
             StreqOverlayTitleText = loc["Settings.Streq.Overlay.Direct"];
             StreqOverlayDetailText = !string.IsNullOrWhiteSpace(ip)
@@ -1009,6 +1018,13 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         finally
         {
             UpdateOverlayStatus();
+            // Re-resolve active live camera endpoints after reconnect (whether the new overlay
+            // came up or failed and cameras need to fall back to the cloud tunnel).
+            if (_streams is not null)
+            {
+                try { await _streams.InvalidateAllAsync().ConfigureAwait(true); }
+                catch (Exception ex) { _logger.LogWarning(ex, "InvalidateAllAsync after overlay reconnect failed."); }
+            }
         }
     }
 

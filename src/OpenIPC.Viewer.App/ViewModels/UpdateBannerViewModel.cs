@@ -24,6 +24,9 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     // The release DownloadedPath (or the download in flight) belongs to. Feeds reuse file names
     // across releases (openipc-viewer-win-x64.zip), so the name can't tell an old archive apart.
     private AppVersion? _downloadVersion;
+    // The exact self-update package downloaded for RestartAndUpdate, pinned independently of
+    // any subsequent background check.
+    private SelfUpdateInfo? _downloadedSelfUpdate;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsVisible))]
@@ -109,6 +112,7 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
             _downloadCts?.Cancel();
             _downloadVersion = null;
             DownloadedPath = null;
+            _downloadedSelfUpdate = null;
             IsReadyToRestart = false;
         }
         Error = null;
@@ -131,9 +135,12 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
 
         if (_updates.UsesSelfUpdater)
         {
+            if (_updates.AvailableSelfUpdate is not { } selfOffer) return;
+
             _downloadCts?.Dispose();
             var selfCts = _downloadCts = new CancellationTokenSource();
-            _downloadVersion = release.Version;
+            _downloadVersion = selfOffer.Version;
+            _downloadedSelfUpdate = null;
             Error = null;
             Progress = 0;
             IsReadyToRestart = false;
@@ -141,18 +148,21 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
             try
             {
                 var progress = new Progress<double>(p => Progress = p);
-                await _updates.DownloadSelfUpdateAsync(progress, selfCts.Token).ConfigureAwait(true);
-                if (_downloadVersion == release.Version)
+                await _updates.DownloadSelfUpdateAsync(selfOffer, progress, selfCts.Token).ConfigureAwait(true);
+                if (_downloadVersion == selfOffer.Version)
+                {
+                    _downloadedSelfUpdate = selfOffer;
                     IsReadyToRestart = true;
+                }
             }
             catch (OperationCanceledException) when (selfCts.IsCancellationRequested)
             {
-                if (_downloadVersion == release.Version) _downloadVersion = null;
+                if (_downloadVersion == selfOffer.Version) _downloadVersion = null;
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Velopack update download failed");
-                if (_downloadVersion == release.Version)
+                if (_downloadVersion == selfOffer.Version)
                 {
                     _downloadVersion = null;
                     Error = ex.Message;
@@ -216,13 +226,17 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     [RelayCommand]
     private void RestartAndUpdate()
     {
+        if (_downloadedSelfUpdate is not { } downloaded)
+            return;
+
         try
         {
-            _updates.ApplySelfUpdateAndRestart();
+            _updates.ApplySelfUpdateAndRestart(downloaded);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Applying Velopack update failed");
+            _downloadedSelfUpdate = null;
             IsReadyToRestart = false;
             Error = ex.Message;
         }
@@ -249,6 +263,7 @@ public sealed partial class UpdateBannerViewModel : ViewModelBase
     private async Task SkipAsync()
     {
         _downloadCts?.Cancel();
+        _downloadedSelfUpdate = null;
         IsReadyToRestart = false;
         await _updates.SkipAvailableAsync().ConfigureAwait(true);
     }

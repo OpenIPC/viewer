@@ -12,15 +12,15 @@ namespace OpenIPC.Viewer.Desktop.Updates;
 
 /// <summary>
 /// Desktop self-replacing auto-updater backed by Velopack (Phase 11.5).
-/// Reads the build's <c>OpenIpc.UpdateFeed</c> metadata so custom feeds and <c>UpdateFeed=none</c>
-/// work identically to the archive-notification flow.
+/// Activates for <c>github:&lt;owner&gt;/&lt;repo&gt;</c> and explicit <c>velopack:https://...</c>
+/// specs; plain <c>https://.../latest.json</c> manifest feeds stay on the archive notification
+/// path so manifest-only hosts continue to work on installed desktops.
 /// </summary>
 internal sealed class VelopackSelfUpdater : ISelfUpdater
 {
     private readonly UpdateManager? _manager;
     private readonly string? _githubRepo;
     private readonly ILogger<VelopackSelfUpdater> _logger;
-    private UpdateInfo? _pendingUpdate;
 
     public VelopackSelfUpdater(ILogger<VelopackSelfUpdater> logger)
     {
@@ -45,14 +45,14 @@ internal sealed class VelopackSelfUpdater : ISelfUpdater
                     source = new GithubSource($"https://github.com/{repo}", accessToken: null, prerelease: allowPrerelease);
                 }
             }
-            else if (Uri.TryCreate(spec, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            else if (spec.StartsWith("velopack:", StringComparison.OrdinalIgnoreCase))
             {
-                // If the spec points at a latest.json file, Velopack's SimpleWebSource expects the base folder URL.
-                var baseUri = uri.AbsolutePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-                    ? new Uri(uri, ".")
-                    : uri;
-                DisplayName = $"{baseUri.Host} (Velopack)";
-                source = new SimpleWebSource(baseUri);
+                var urlText = spec["velopack:".Length..].Trim();
+                if (Uri.TryCreate(urlText, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                {
+                    DisplayName = $"{uri.Host} (Velopack)";
+                    source = new SimpleWebSource(uri);
+                }
             }
 
             if (source is not null)
@@ -76,7 +76,6 @@ internal sealed class VelopackSelfUpdater : ISelfUpdater
 
         ct.ThrowIfCancellationRequested();
         var info = await _manager.CheckForUpdatesAsync().WaitAsync(ct).ConfigureAwait(false);
-        _pendingUpdate = info;
         if (info is null)
             return null;
 
@@ -87,32 +86,40 @@ internal sealed class VelopackSelfUpdater : ISelfUpdater
             return null;
         }
 
+        // Link to the repository releases page rather than synthesizing /releases/tag/v{parsed}:
+        // AppVersion.ToString() normalizes dotted prereleases (e.g. rc.2 -> rc2), which could 404.
         Uri? pageUrl = _githubRepo is not null
-            ? new Uri($"https://github.com/{_githubRepo}/releases/tag/v{parsed}")
+            ? new Uri($"https://github.com/{_githubRepo}/releases")
             : null;
 
-        return new SelfUpdateInfo(parsed, pageUrl);
+        return new SelfUpdateInfo(parsed, info, pageUrl);
     }
 
-    public async Task DownloadUpdatesAsync(IProgress<double>? progress, CancellationToken ct)
+    public async Task DownloadUpdatesAsync(SelfUpdateInfo update, IProgress<double>? progress, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(update);
         if (_manager is null || !_manager.IsInstalled)
             throw new InvalidOperationException("Application is not installed via Velopack.");
 
-        var update = _pendingUpdate ?? throw new InvalidOperationException("No pending Velopack update to download.");
+        if (update.Handle is not UpdateInfo vpkInfo)
+            throw new ArgumentException("Update handle does not belong to VelopackSelfUpdater.", nameof(update));
+
         await _manager.DownloadUpdatesAsync(
-            update,
+            vpkInfo,
             percent => progress?.Report(Math.Clamp(percent / 100.0, 0.0, 1.0)),
             ct).ConfigureAwait(false);
     }
 
-    public void ApplyUpdatesAndRestart()
+    public void ApplyUpdatesAndRestart(SelfUpdateInfo update)
     {
+        ArgumentNullException.ThrowIfNull(update);
         if (_manager is null || !_manager.IsInstalled)
             throw new InvalidOperationException("Application is not installed via Velopack.");
 
-        var update = _pendingUpdate ?? throw new InvalidOperationException("No downloaded Velopack update to apply.");
-        _logger.LogInformation("Applying Velopack update {Version} and restarting.", update.TargetFullRelease.Version);
-        _manager.ApplyUpdatesAndRestart(update.TargetFullRelease);
+        if (update.Handle is not UpdateInfo vpkInfo)
+            throw new ArgumentException("Update handle does not belong to VelopackSelfUpdater.", nameof(update));
+
+        _logger.LogInformation("Applying Velopack update {Version} and restarting.", vpkInfo.TargetFullRelease.Version);
+        _manager.ApplyUpdatesAndRestart(vpkInfo.TargetFullRelease);
     }
 }

@@ -79,6 +79,8 @@ public sealed class UpdateService
     /// <summary>The release the banner offers, or null.</summary>
     public UpdateRelease? Available { get; private set; }
     public UpdateAsset? AvailableAsset { get; private set; }
+    /// <summary>The Velopack offer bound to <see cref="Available"/>, or null when using archive feeds.</summary>
+    public SelfUpdateInfo? AvailableSelfUpdate { get; private set; }
 
     public event EventHandler? Changed;
 
@@ -188,16 +190,16 @@ public sealed class UpdateService
             ? _downloader.DownloadAsync(asset, progress, ct)
             : throw new InvalidOperationException("No update is available.");
 
-    public Task DownloadSelfUpdateAsync(IProgress<double>? progress, CancellationToken ct) =>
+    public Task DownloadSelfUpdateAsync(SelfUpdateInfo update, IProgress<double>? progress, CancellationToken ct) =>
         UsesSelfUpdater
-            ? _selfUpdater!.DownloadUpdatesAsync(progress, ct)
+            ? _selfUpdater!.DownloadUpdatesAsync(update, progress, ct)
             : throw new InvalidOperationException("Self-updater is not active for this installation.");
 
-    public void ApplySelfUpdateAndRestart()
+    public void ApplySelfUpdateAndRestart(SelfUpdateInfo update)
     {
         if (!UsesSelfUpdater)
             throw new InvalidOperationException("Self-updater is not active for this installation.");
-        _selfUpdater!.ApplyUpdatesAndRestart();
+        _selfUpdater!.ApplyUpdatesAndRestart(update);
     }
 
     private async Task<UpdateCheckOutcome> CheckViaSelfUpdaterAsync(bool manual, int generation, CancellationToken ct)
@@ -223,7 +225,7 @@ public sealed class UpdateService
         {
             _logger.LogInformation("Self-update check: {Current} is current ({Feed})",
                 VersionText, _selfUpdater!.DisplayName);
-            if (!superseded) Publish(null, null);
+            if (!superseded) Publish(null, null, null);
             return new UpdateCheckOutcome(UpdateCheckStatus.UpToDate);
         }
 
@@ -239,13 +241,13 @@ public sealed class UpdateService
         var skipped = !manual
             && (string.Equals(_settings.Current.SkippedUpdateVersion, latestText, StringComparison.Ordinal)
                 || string.Equals(_skippedVersion, latestText, StringComparison.Ordinal));
-        if (!superseded) Publish(skipped ? null : release, null, force: manual);
+        if (!superseded) Publish(skipped ? null : release, null, skipped ? null : info, force: manual);
         return new UpdateCheckOutcome(UpdateCheckStatus.Available, release);
     }
 
     // force: a manual check re-raises Changed even for the release already on offer, so a banner
     // closed with "Later" comes back when the user asks.
-    private void Publish(UpdateRelease? release, UpdateAsset? asset, bool force = false)
+    private void Publish(UpdateRelease? release, UpdateAsset? asset, SelfUpdateInfo? selfUpdate = null, bool force = false)
     {
         // The same release from a re-check keeps its objects, so the banner keeps its state
         // (a download in flight, the saved file).
@@ -256,6 +258,7 @@ public sealed class UpdateService
         {
             Available = release;
             AvailableAsset = asset;
+            AvailableSelfUpdate = selfUpdate;
         }
         else if (!force) return;
         Changed?.Invoke(this, EventArgs.Empty);
