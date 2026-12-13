@@ -22,6 +22,8 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
     private readonly ILogger<StreqOverlayService> _logger;
     private readonly Func<string> _hostname;
     private readonly Func<string> _nodeKind;
+    private readonly ClientP2pPathManager? _p2p;
+    private readonly StreqP2pHubClient? _hub;
 
     private readonly object _stateLock = new();
     private CancellationTokenSource _sessionCts = new();
@@ -37,7 +39,9 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         NativeOverlayTunnel tunnel,
         ILogger<StreqOverlayService> logger,
         Func<string>? hostname = null,
-        Func<string>? nodeKind = null)
+        Func<string>? nodeKind = null,
+        ClientP2pPathManager? p2p = null,
+        StreqP2pHubClient? hub = null)
     {
         _streq = streq ?? throw new ArgumentNullException(nameof(streq));
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
@@ -45,6 +49,8 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _hostname = hostname ?? (() => Environment.MachineName);
         _nodeKind = nodeKind ?? (() => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? "App" : "Desktop");
+        _p2p = p2p;
+        _hub = hub;
     }
 
     public bool IsUp
@@ -163,7 +169,26 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             if (!IsCurrentGeneration(gen))
                 return false;
 
-            var started = _tunnel.TryStart(privateKey, enrolled.Join);
+            var listenPort = 0;
+            if (_p2p is not null && _hub is not null)
+            {
+                listenPort = StunCandidateGatherer.AllocateFreeUdpPort();
+                try
+                {
+                    var turn = await _streq.GetTurnCredentialsAsync(ct).ConfigureAwait(false);
+                    if (turn.Uris.Count > 0)
+                        await _p2p.PrimeAsync(turn.Uris, listenPort, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug(ex, "STUN priming skipped; P2P will advertise host candidates only.");
+                }
+            }
+
+            if (!IsCurrentGeneration(gen))
+                return false;
+
+            var started = _tunnel.TryStart(privateKey, enrolled.Join, listenPort: listenPort);
             if (!started)
                 return false;
 
@@ -176,6 +201,13 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
                     return false;
                 }
                 _activeGeneration = gen;
+            }
+
+            if (_p2p is not null && _hub is not null && !string.IsNullOrWhiteSpace(enrolled.NodeId))
+            {
+                var serverUrl = await _secrets.GetAsync(StreqSecretKeys.ServerUrl, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(serverUrl) && IsCurrentGeneration(gen))
+                    StartP2pHubInBackground(serverUrl!, enrolled.NodeId, listenPort, sessionToken);
             }
 
             _logger.LogInformation(
@@ -229,7 +261,29 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         }
 
         CancelAndDispose(oldCts);
+        _p2p?.Reset();
         _tunnel.Stop();
+    }
+
+    private void StartP2pHubInBackground(string serverUrl, string nodeId, int listenPort, CancellationToken sessionToken)
+    {
+        _ = RunAsync();
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await _hub!.RunAsync(serverUrl, nodeId, listenPort, sessionToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Sign-out or disposal cancelled the P2P hub loop.
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "P2P hub loop failed; overlay remains on hub relay.");
+            }
+        }
     }
 
     public void Dispose()
@@ -247,6 +301,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         }
 
         CancelAndDispose(oldCts);
+        _p2p?.Reset();
         _tunnel.Stop();
     }
 

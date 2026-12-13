@@ -169,6 +169,14 @@ public sealed class NativeOverlayTunnelTests
             return ProbeHandler is not null ? ProbeHandler(handle, targetIp, targetPort, timeoutMs) : 1;
         }
 
+        public int IpcSet(int handle, string uapiConfig) => 1;
+
+        public long GetPeerHandshake(int handle, string peerPublicKeyHex, out long rxBytes)
+        {
+            rxBytes = 0;
+            return 0;
+        }
+
         public void Close(int handle) => CloseCalls++;
     }
 }

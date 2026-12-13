@@ -114,3 +114,28 @@ func TestCloseTerminatesActiveClientsAndCancelsPendingDial(t *testing.T) {
 		t.Fatal("expected client socket to be closed after tunnel shutdown")
 	}
 }
+
+func TestParsePeerHandshake(t *testing.T) {
+	ipc := `private_key=0000
+listen_port=51820
+public_key=aaaa1111
+endpoint=1.2.3.4:51820
+rx_bytes=1234
+last_handshake_time_sec=1700000000
+public_key=bbbb2222
+endpoint=5.6.7.8:51820
+rx_bytes=98765
+last_handshake_time_sec=1700000420
+`
+	sec, rx, found := parsePeerHandshake(ipc, "BBBB2222")
+	if !found {
+		t.Fatal("expected peer bbbb2222 to be found")
+	}
+	if sec != 1700000420 || rx != 98765 {
+		t.Fatalf("unexpected stats: sec=%d rx=%d", sec, rx)
+	}
+
+	if _, _, ok := parsePeerHandshake(ipc, "cccc3333"); ok {
+		t.Fatal("expected unknown peer not to be found")
+	}
+}

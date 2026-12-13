@@ -19,6 +19,8 @@ internal interface INativeOverlayLibrary
     int Open(string uapiConfig, string localIp, int mtu);
     int ForwardTcp(int handle, string targetIp, int targetPort);
     int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs);
+    int IpcSet(int handle, string uapiConfig);
+    long GetPeerHandshake(int handle, string peerPublicKeyHex, out long rxBytes);
     void Close(int handle);
 }
 
@@ -28,7 +30,7 @@ internal interface INativeOverlayLibrary
 /// when the native library is not present so <see cref="CameraTunnelBroker"/> falls back to the
 /// cloud WebSocket tunnel.
 /// </summary>
-public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
+public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDisposable
 {
     private const string LibraryName = "streq_wg";
     private const int DefaultProbeTimeoutMs = 3000;
@@ -39,6 +41,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
     private readonly ConcurrentDictionary<string, TunnelEndpoint> _forwards = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private int _handle;
+    private int _listenPort;
     private bool _disposed;
 
     public NativeOverlayTunnel(ILogger<NativeOverlayTunnel> logger)
@@ -71,17 +74,26 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         }
     }
 
+    public int ListenPort
+    {
+        get
+        {
+            lock (_gate)
+                return _listenPort;
+        }
+    }
+
     /// <summary>
     /// Brings up the in-process WireGuard overlay using the device's base64 private key and the
     /// coordinator's join material. Returns <c>false</c> if validation fails, the native library is
     /// absent, or native startup fails.
     /// </summary>
-    public bool TryStart(string devicePrivateKeyBase64, StreqJoinMaterial join, int mtu = 1280)
+    public bool TryStart(string devicePrivateKeyBase64, StreqJoinMaterial join, int mtu = 1280, int listenPort = 0)
     {
         string uapi;
         try
         {
-            uapi = BuildUapiConfig(devicePrivateKeyBase64, join);
+            uapi = BuildUapiConfig(devicePrivateKeyBase64, join, listenPort);
         }
         catch (ArgumentException ex)
         {
@@ -104,6 +116,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
                     return false;
                 }
                 _handle = h;
+                _listenPort = listenPort > 0 ? listenPort : 0;
                 _logger.LogInformation("Userspace WireGuard overlay up at {OverlayIp}.", join.OverlayIp);
                 return true;
             }
@@ -199,8 +212,81 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         }
     }
 
+    public bool TrySetDirectPeer(string peerPublicKeyBase64, string peerOverlayIp, string endpoint)
+    {
+        if (string.IsNullOrWhiteSpace(peerOverlayIp) || string.IsNullOrWhiteSpace(endpoint))
+            return false;
+
+        string pubHex;
+        try { pubHex = Base64KeyToHex(peerPublicKeyBase64, nameof(peerPublicKeyBase64)); }
+        catch (ArgumentException) { return false; }
+
+        var uapi = new StringBuilder(160)
+            .Append("public_key=").Append(pubHex).Append('\n')
+            .Append("endpoint=").Append(endpoint.Trim()).Append('\n')
+            .Append("replace_allowed_ips=true\n")
+            .Append("allowed_ip=").Append(peerOverlayIp.Trim()).Append("/32\n")
+            .Append("persistent_keepalive_interval=25\n")
+            .ToString();
+
+        lock (_gate)
+        {
+            if (_disposed || _handle <= 0)
+                return false;
+            try
+            {
+                return _native.IpcSet(_handle, uapi) > 0;
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+    }
+
+    public bool TryRemovePeer(string peerPublicKeyBase64)
+    {
+        string pubHex;
+        try { pubHex = Base64KeyToHex(peerPublicKeyBase64, nameof(peerPublicKeyBase64)); }
+        catch (ArgumentException) { return false; }
+
+        var uapi = $"public_key={pubHex}\nremove=true\n";
+        lock (_gate)
+        {
+            if (_disposed || _handle <= 0)
+                return false;
+            try
+            {
+                return _native.IpcSet(_handle, uapi) > 0;
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+    }
+
+    public OverlayPeerHandshake? TryGetPeerHandshake(string peerPublicKeyBase64)
+    {
+        string pubHex;
+        try { pubHex = Base64KeyToHex(peerPublicKeyBase64, nameof(peerPublicKeyBase64)); }
+        catch (ArgumentException) { return null; }
+
+        lock (_gate)
+        {
+            if (_disposed || _handle <= 0)
+                return null;
+            try
+            {
+                var sec = _native.GetPeerHandshake(_handle, pubHex, out var rxBytes);
+                if (sec < 0)
+                    return null;
+                DateTimeOffset? last = sec > 0 ? DateTimeOffset.FromUnixTimeSeconds(sec) : null;
+                return new OverlayPeerHandshake(last, rxBytes);
+            }
+            catch (DllNotFoundException) { return null; }
+            catch (EntryPointNotFoundException) { return null; }
+        }
+    }
+
     /// <summary>Formats a standard WireGuard UAPI <c>set=1</c> configuration from join material.</summary>
-    public static string BuildUapiConfig(string devicePrivateKeyBase64, StreqJoinMaterial join)
+    public static string BuildUapiConfig(string devicePrivateKeyBase64, StreqJoinMaterial join, int listenPort = 0)
     {
         if (string.IsNullOrWhiteSpace(devicePrivateKeyBase64))
             throw new ArgumentException("Private key is empty.", nameof(devicePrivateKeyBase64));
@@ -228,6 +314,8 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 
         var sb = new StringBuilder(256);
         sb.Append("private_key=").Append(privHex).Append('\n');
+        if (listenPort > 0 && listenPort <= 65535)
+            sb.Append("listen_port=").Append(listenPort).Append('\n');
         sb.Append("public_key=").Append(hubHex).Append('\n');
         sb.Append("endpoint=").Append(join.HubEndpoint.Trim()).Append('\n');
 
@@ -329,6 +417,12 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
         public int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs) =>
             NativeMethods.streq_wg_probe_tcp(handle, targetIp, targetPort, timeoutMs);
 
+        public int IpcSet(int handle, string uapiConfig) =>
+            NativeMethods.streq_wg_ipc_set(handle, uapiConfig);
+
+        public long GetPeerHandshake(int handle, string peerPublicKeyHex, out long rxBytes) =>
+            NativeMethods.streq_wg_peer_handshake(handle, peerPublicKeyHex, out rxBytes);
+
         public void Close(int handle) =>
             NativeMethods.streq_wg_close(handle);
 
@@ -405,6 +499,12 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IDisposable
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         internal static extern int streq_wg_probe_tcp(int handle, string targetIp, int targetPort, int timeoutMs);
+
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern int streq_wg_ipc_set(int handle, string uapiConfig);
+
+        [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        internal static extern long streq_wg_peer_handshake(int handle, string peerPubKeyHex, out long outRxBytes);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern void streq_wg_close(int handle);

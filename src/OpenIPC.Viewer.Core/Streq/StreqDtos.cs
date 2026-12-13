@@ -323,6 +323,12 @@ public sealed record StreqNetworkMap(
     string SelfOverlayIp,
     IReadOnlyList<StreqPeerEntry> Peers);
 
+/// <summary>One ICE/STUN candidate advertised over the coordinator SignalR hub (Stream D / CLOUD-30).</summary>
+public sealed record StreqCandidate(
+    string Kind,
+    string Endpoint,
+    int Priority);
+
 /// <summary>
 /// Builds the HTTP Range bridge URL for SD-card archive playback (<c>Streq.Tunnel</c> T11)
 /// from a minted <see cref="TunnelToken"/> for the node's <c>Archive</c> service.

@@ -34,6 +34,7 @@ rm -rf /tmp/work
 cp -r /src /tmp/work
 cd /tmp/work
 
+go mod tidy
 go test ./...
 
 if [ "$target" = "all" ] || [ "$target" = "win-x64" ]; then

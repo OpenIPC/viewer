@@ -255,11 +255,15 @@ public static class SharedComposition
 
         // Управление вне локальной сети: сокет до одного порта камеры, отданный на loopback, чтобы
         // весь код, который умеет только «хост и порт» — ONVIF, Majestic, SSH — работал без правок.
-        // Stream D (CLOUD-27/28): userspace WireGuard overlay (degrades to cloud WebSocket tunnel
-        // when the native streq_wg library is not bundled).
+        // Stream D (CLOUD-27/28/30): userspace WireGuard overlay + client P2P rendezvous
+        // (degrades to cloud WebSocket tunnel when the native streq_wg library is not bundled).
         services.AddSingleton<OpenIPC.Viewer.Infrastructure.Streq.NativeOverlayTunnel>();
         services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnel>(sp =>
             sp.GetRequiredService<OpenIPC.Viewer.Infrastructure.Streq.NativeOverlayTunnel>());
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.IOverlayP2pDriver>(sp =>
+            sp.GetRequiredService<OpenIPC.Viewer.Infrastructure.Streq.NativeOverlayTunnel>());
+        services.AddSingleton<OpenIPC.Viewer.Infrastructure.Streq.ClientP2pPathManager>();
+        services.AddSingleton<OpenIPC.Viewer.Infrastructure.Streq.StreqP2pHubClient>();
         services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.IOverlayTunnelController,
             OpenIPC.Viewer.Infrastructure.Streq.StreqOverlayService>();
         services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.ICameraTunnel,

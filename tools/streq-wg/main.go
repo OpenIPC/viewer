@@ -19,6 +19,8 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -283,6 +285,91 @@ func proxyConn(inst *tunnelInstance, localConn net.Conn, targetAddr string) {
 		_ = remoteConn.Close()
 	}
 	<-errCh
+}
+
+//export streq_wg_ipc_set
+func streq_wg_ipc_set(handle C.int, uapiConfig *C.char) C.int {
+	if uapiConfig == nil {
+		return -1
+	}
+	instMu.Lock()
+	inst := instances[int(handle)]
+	instMu.Unlock()
+	if inst == nil || inst.dev == nil {
+		return -2
+	}
+	if err := inst.dev.IpcSet(C.GoString(uapiConfig)); err != nil {
+		return -3
+	}
+	return 1
+}
+
+//export streq_wg_peer_handshake
+func streq_wg_peer_handshake(handle C.int, peerPubKeyHex *C.char, outRxBytes *C.longlong) C.longlong {
+	if peerPubKeyHex == nil {
+		return -1
+	}
+	instMu.Lock()
+	inst := instances[int(handle)]
+	instMu.Unlock()
+	if inst == nil || inst.dev == nil {
+		return -2
+	}
+	text, err := inst.dev.IpcGet()
+	if err != nil {
+		return -3
+	}
+	sec, rx, found := parsePeerHandshake(text, C.GoString(peerPubKeyHex))
+	if !found {
+		return -4
+	}
+	if outRxBytes != nil {
+		*outRxBytes = C.longlong(rx)
+	}
+	return C.longlong(sec)
+}
+
+func parsePeerHandshake(ipcText, targetPubKeyHex string) (handshakeSec int64, rxBytes int64, found bool) {
+	want := strings.ToLower(strings.TrimSpace(targetPubKeyHex))
+	if want == "" {
+		return 0, 0, false
+	}
+
+	inPeer := false
+	for _, line := range strings.Split(ipcText, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		if k == "public_key" {
+			if inPeer {
+				return handshakeSec, rxBytes, true
+			}
+			if strings.ToLower(v) == want {
+				inPeer = true
+				found = true
+			}
+			continue
+		}
+		if !inPeer {
+			continue
+		}
+		switch k {
+		case "last_handshake_time_sec":
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+				handshakeSec = n
+			}
+		case "rx_bytes":
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+				rxBytes = n
+			}
+		}
+	}
+	return handshakeSec, rxBytes, found
 }
 
 //export streq_wg_close

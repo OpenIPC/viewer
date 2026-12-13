@@ -105,3 +105,29 @@ public interface IOverlayTunnelController
     /// <summary>Tears down the active userspace WireGuard tunnel (e.g. on sign-out).</summary>
     void Stop();
 }
+
+/// <summary>WireGuard handshake &amp; traffic counters for one direct peer (Stream D / CLOUD-30).</summary>
+public sealed record OverlayPeerHandshake(DateTimeOffset? LastHandshakeUtc, long RxBytes);
+
+/// <summary>
+/// Direct P2P peer-programming seam on top of the userspace WireGuard overlay (Stream D / CLOUD-30).
+/// Adding a peer with its own <c>/32</c> takes that address away from the hub's subnet route by
+/// longest-prefix match, and removing it restores the hub route with zero unreachable window.
+/// </summary>
+public interface IOverlayP2pDriver
+{
+    /// <summary>True while the local userspace overlay handle is open.</summary>
+    bool IsUp { get; }
+
+    /// <summary>UDP port bound by the local WireGuard socket (shared with STUN priming).</summary>
+    int ListenPort { get; }
+
+    /// <summary>Programs or updates a direct peer with its <c>/32</c> route and endpoint.</summary>
+    bool TrySetDirectPeer(string peerPublicKeyBase64, string peerOverlayIp, string endpoint);
+
+    /// <summary>Removes a direct peer, rolling traffic back to the hub's subnet route.</summary>
+    bool TryRemovePeer(string peerPublicKeyBase64);
+
+    /// <summary>Reads the peer's latest WireGuard handshake timestamp and received-byte counter.</summary>
+    OverlayPeerHandshake? TryGetPeerHandshake(string peerPublicKeyBase64);
+}

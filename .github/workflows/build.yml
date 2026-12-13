@@ -78,6 +78,53 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-ffmpeg.ps1
 
+      # Userspace WireGuard + netstack C-shared library (Stream D / CLOUD-27/30).
+      # Built per desktop RID so the packaged app carries runtimes/<rid>/native/streq_wg.*
+      # automatically via OpenIPC.Viewer.Video.csproj Content links.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.6'
+          cache: false
+
+      - name: Build streq_wg native library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Push-Location tools/streq-wg
+          go mod tidy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path ../../runtimes/win-x64/native | Out-Null
+          $env:CGO_ENABLED = '1'
+          $env:GOOS = 'windows'
+          $env:GOARCH = 'amd64'
+          go build -buildmode=c-shared -o ../../runtimes/win-x64/native/streq_wg.dll .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Force -ErrorAction SilentlyContinue ../../runtimes/win-x64/native/streq_wg.h
+          Pop-Location
+
+      - name: Build streq_wg native library (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cd tools/streq-wg
+          go mod tidy
+          go test ./...
+          mkdir -p ../../runtimes/linux-x64/native
+          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build -buildmode=c-shared -o ../../runtimes/linux-x64/native/libstreq_wg.so .
+          rm -f ../../runtimes/linux-x64/native/libstreq_wg.h
+
+      - name: Build streq_wg native library (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cd tools/streq-wg
+          go mod tidy
+          go test ./...
+          mkdir -p ../../runtimes/osx-arm64/native
+          CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -buildmode=c-shared -o ../../runtimes/osx-arm64/native/libstreq_wg.dylib .
+          rm -f ../../runtimes/osx-arm64/native/libstreq_wg.h
+
       # Mobile heads (Android/iOS) need workloads not installed on these
       # runners and build in their own jobs — so the desktop matrix uses a
       # solution that excludes them. The shared App project still multi-targets

@@ -227,6 +227,12 @@ public sealed class StreqOverlayServiceTests
 
         public int ForwardTcp(int handle, string targetIp, int targetPort) => 45000;
         public int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs) => 1;
+        public int IpcSet(int handle, string uapiConfig) => 1;
+        public long GetPeerHandshake(int handle, string peerPublicKeyHex, out long rxBytes)
+        {
+            rxBytes = 0;
+            return 0;
+        }
         public void Close(int handle) => CloseCalls++;
     }
 
