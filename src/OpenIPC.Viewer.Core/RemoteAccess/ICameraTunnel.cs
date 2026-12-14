@@ -80,6 +80,21 @@ public interface IOverlayTunnel
 }
 
 /// <summary>
+/// Published availability state of the native <c>streq_wg</c> overlay library.
+/// </summary>
+public enum NativeOverlayAvailability
+{
+    /// <summary>Initial background probe has not completed yet.</summary>
+    Unknown = 0,
+    /// <summary>The native <c>streq_wg</c> library was loaded and cached.</summary>
+    Available = 1,
+    /// <summary>No native <c>streq_wg</c> library was found in trusted locations.</summary>
+    NotBundled = 2,
+    /// <summary>A bundled <c>streq_wg</c> file was found, but loading it failed (retryable).</summary>
+    LoadFailed = 3,
+}
+
+/// <summary>
 /// Manages the lifecycle of this install's userspace WireGuard overlay node (Stream D / CLOUD-27):
 /// self-enrolling via <c>POST /v1/nodes/self</c>, starting the native tunnel when signed in, and
 /// tearing it down on sign-out.
@@ -89,8 +104,11 @@ public interface IOverlayTunnelController
     /// <summary>True while the local userspace overlay tunnel is connected.</summary>
     bool IsUp { get; }
 
-    /// <summary>True when the native <c>streq_wg</c> library is bundled and loadable on this platform.</summary>
+    /// <summary>True when the native <c>streq_wg</c> library is loaded and available on this platform.</summary>
     bool IsNativeAvailable { get; }
+
+    /// <summary>Published availability state of the native <c>streq_wg</c> library (non-blocking).</summary>
+    NativeOverlayAvailability NativeAvailability { get; }
 
     /// <summary>True while an overlay self-enroll / tunnel startup attempt is currently in flight.</summary>
     bool IsConnecting { get; }
@@ -98,7 +116,7 @@ public interface IOverlayTunnelController
     /// <summary>This install's assigned overlay IP (e.g. <c>10.80.x.y</c>) while <see cref="IsUp"/> is true.</summary>
     string? OverlayIp { get; }
 
-    /// <summary>Raised whenever <see cref="IsUp"/>, <see cref="IsConnecting"/>, or <see cref="OverlayIp"/> changes.</summary>
+    /// <summary>Raised whenever <see cref="IsUp"/>, <see cref="IsConnecting"/>, <see cref="NativeAvailability"/>, or <see cref="OverlayIp"/> changes.</summary>
     event EventHandler? StateChanged;
 
     /// <summary>
