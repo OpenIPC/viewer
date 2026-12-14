@@ -40,7 +40,7 @@ internal sealed class AndroidOverlayNativePackageProbe : IOverlayNativePackagePr
         if (ApkContainsEntry(appInfo.SourceDir, entryPath))
             return true;
 
-        if (appInfo.SplitPublicSourceDirs is { Length: > 0 } splits)
+        if (appInfo.SplitPublicSourceDirs is { Count: > 0 } splits)
         {
             foreach (var split in splits)
             {
