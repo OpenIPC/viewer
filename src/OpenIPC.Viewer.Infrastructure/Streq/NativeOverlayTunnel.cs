@@ -469,12 +469,78 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         }
     }
 
+    internal delegate bool TryLoadDirectDelegate(string libraryPath, out IntPtr handle);
+    internal delegate bool TryLoadFallbackDelegate(
+        string libraryName, Assembly assembly, DllImportSearchPath? searchPath, out IntPtr handle);
+
+    internal sealed class LibraryResolver
+    {
+        private readonly string _baseDirectory;
+        private readonly Func<string, bool> _fileExists;
+        private readonly TryLoadDirectDelegate _tryLoadDirect;
+        private readonly TryLoadFallbackDelegate _tryLoadFallback;
+        private readonly object _loadGate = new();
+        private IntPtr _loadedHandle;
+
+        internal LibraryResolver(
+            string baseDirectory,
+            Func<string, bool> fileExists,
+            TryLoadDirectDelegate tryLoadDirect,
+            TryLoadFallbackDelegate tryLoadFallback)
+        {
+            _baseDirectory = baseDirectory;
+            _fileExists = fileExists;
+            _tryLoadDirect = tryLoadDirect;
+            _tryLoadFallback = tryLoadFallback;
+        }
+
+        // Probe availability using the same cached resolver as P/Invoke and keep any loaded handle
+        // for the process lifetime: streq_wg is a Go -buildmode=c-shared library whose runtime
+        // starts background OS threads (sysmon/GC) and installs signal handlers on dlopen and does
+        // not support dlclose. Calling NativeLibrary.Free unmaps executable pages while Go threads
+        // are still running, causing an immediate SIGSEGV on Linux.
+        internal bool IsAvailable() =>
+            Resolve(LibraryName, typeof(NativeOverlayTunnel).Assembly, null) != IntPtr.Zero;
+
+        internal IntPtr Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+        {
+            if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
+                return IntPtr.Zero;
+
+            lock (_loadGate)
+            {
+                if (_loadedHandle != IntPtr.Zero)
+                    return _loadedHandle;
+
+                foreach (var candidate in PInvokeNativeOverlayLibrary.CandidatePaths(_baseDirectory))
+                {
+                    if (_fileExists(candidate) && _tryLoadDirect(candidate, out var direct) && direct != IntPtr.Zero)
+                    {
+                        _loadedHandle = direct;
+                        return direct;
+                    }
+                }
+
+                if (_tryLoadFallback(libraryName, assembly, searchPath, out var fallback) && fallback != IntPtr.Zero)
+                {
+                    _loadedHandle = fallback;
+                    return fallback;
+                }
+
+                return IntPtr.Zero;
+            }
+        }
+    }
+
     private sealed class PInvokeNativeOverlayLibrary : INativeOverlayLibrary
     {
         internal static readonly PInvokeNativeOverlayLibrary Instance = new();
-        private static readonly Lazy<bool> Available = new(ProbeLibraryAvailable);
-        private static readonly object LoadGate = new();
-        private static IntPtr _loadedHandle;
+        private static readonly LibraryResolver Resolver = new(
+            AppContext.BaseDirectory,
+            File.Exists,
+            NativeLibrary.TryLoad,
+            NativeLibrary.TryLoad);
+        private static readonly Lazy<bool> Available = new(Resolver.IsAvailable);
 
         static PInvokeNativeOverlayLibrary()
         {
@@ -508,50 +574,8 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         public void Close(int handle) =>
             NativeMethods.streq_wg_close(handle);
 
-        // Check for the bundled library on disk rather than calling NativeLibrary.TryLoad +
-        // NativeLibrary.Free: streq_wg is a Go -buildmode=c-shared library whose runtime starts
-        // background OS threads (sysmon/GC) and installs signal handlers on dlopen and does not
-        // support dlclose. Unloading it via NativeLibrary.Free unmaps executable pages while Go
-        // threads are still running, causing an immediate SIGSEGV on Linux.
-        private static bool ProbeLibraryAvailable()
-        {
-            foreach (var candidate in CandidatePaths(AppContext.BaseDirectory))
-            {
-                if (File.Exists(candidate))
-                    return true;
-            }
-
-            return false;
-        }
-
-        internal static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-        {
-            if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
-                return IntPtr.Zero;
-
-            lock (LoadGate)
-            {
-                if (_loadedHandle != IntPtr.Zero)
-                    return _loadedHandle;
-
-                foreach (var candidate in CandidatePaths(AppContext.BaseDirectory))
-                {
-                    if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var direct))
-                    {
-                        _loadedHandle = direct;
-                        return direct;
-                    }
-                }
-
-                if (NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var fallback))
-                {
-                    _loadedHandle = fallback;
-                    return fallback;
-                }
-
-                return IntPtr.Zero;
-            }
-        }
+        internal static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath) =>
+            Resolver.Resolve(libraryName, assembly, searchPath);
 
         internal static IEnumerable<string> CandidatePaths(string baseDirectory)
         {
