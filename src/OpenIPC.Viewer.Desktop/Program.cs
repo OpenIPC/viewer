@@ -12,7 +12,9 @@ internal static class Program
     {
         // Velopack install/update/uninstall hooks must run before anything else in Main.
         // No-op when running from a portable archive or debug output.
-        Velopack.VelopackApp.Build().Run();
+        Velopack.VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => UrlSchemeRegistration.RemoveIfOwnedByThisExe())
+            .Run();
 
 #if DEBUG
         // Route System.Diagnostics.Trace (and Avalonia's LogToTrace) to the console

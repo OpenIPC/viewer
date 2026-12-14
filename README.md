@@ -133,16 +133,18 @@ Built with .NET 9 / 10 and Avalonia 12.
 
 ## Download
 
-Pre-built **standalone** binaries are attached to each
-[GitHub release](https://github.com/OpenIPC/viewer/releases). No
-installer is required for the beta — download, extract, run (Windows also has
-an optional setup `.exe`):
+Pre-built binaries are attached to each
+[GitHub release](https://github.com/OpenIPC/viewer/releases). The desktop
+builds come as an installer that keeps itself up to date, or as a standalone
+archive — download, extract, run:
 
 | OS | Asset | Run |
 |---|---|---|
+| Windows x64 (installer) | `OpenIPC.Viewer-win-Setup.exe` | run it: installs for your Windows account (no admin prompt) and adds a Start menu entry; uninstall from *Settings → Apps*. Accept the SmartScreen prompt if the build is unsigned |
 | Windows x64 | `openipc-viewer-win-x64.zip` | extract, run `OpenIPC.Viewer.Desktop.exe` (accept the SmartScreen prompt — builds are unsigned for now) |
-| Windows x64 (installer) | `openipc-viewer-setup-x64.exe` | run it: installs for your Windows account (no admin prompt), adds Start menu / Add-Remove Programs entries. To upgrade, download and run the newer setup `.exe` |
+| Linux x64 (AppImage) | `OpenIPC.Viewer.AppImage` | `chmod +x`, run it |
 | Linux x64 | `openipc-viewer-linux-x64.tar.gz` | extract, `chmod +x`, run `./OpenIPC.Viewer.Desktop` |
+| macOS arm64 (installer) | `OpenIPC.Viewer-osx-Setup.pkg` | open it and follow the installer |
 | macOS arm64 | `openipc-viewer-osx-arm64.tar.gz` | extract, right-click the app → *Open* (Gatekeeper blocks unsigned builds on first launch) |
 | Android arm64 | `org.openipc.viewer-Signed.apk` | sideload on Android 7.0+ phones & 64-bit tablets/TVs (not on Google Play yet) |
 | Android armeabi-v7a | `org.openipc.viewer-arm-Signed.apk` | 32-bit Android 7.0+ TVs, boxes and head units (many TCL Google TVs). Phones want the arm64 one |
@@ -150,14 +152,12 @@ an optional setup `.exe`):
 
 Each build is self-contained (bundles the .NET runtime), so there's nothing
 to install alongside it. When a newer release is published, a strip at the top
-of the window offers it: *Download* saves the archive for your platform into
-Downloads (hash-checked), and you unpack it in place of the old folder — your
-cameras and settings live in the user data folder, not next to the app. On
-Windows the strip always offers the zip: if you installed with the setup `.exe`,
-ignore the zip and upgrade by running the newer `openipc-viewer-setup-x64.exe`
-from the release page instead (it replaces the installed copy in place). On
-Android the APK opens in the browser. Turn the check off in *Settings → About*.
-Installers for the other desktop platforms and a self-replacing update may come in a later release.
+of the window offers it. An installed copy (setup `.exe`, `.pkg` or AppImage)
+downloads the update and restarts into it. A copy run from an archive saves the
+archive for your platform into Downloads (hash-checked), and you unpack it in
+place of the old folder — your cameras and settings live in the user data
+folder, not next to the app. On Android the APK opens in the browser. Turn the
+check off in *Settings → About*.
 
 ### Runtime requirements
 

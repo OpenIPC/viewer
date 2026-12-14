@@ -57,7 +57,7 @@ jobs:
           cache-dependency-path: src/OpenIPC.Viewer.Web.Client/package-lock.json
 
       # libsecret for the keyring; the bundled FFmpeg 7 .so come from the fetch
-      # step below, not apt â€” the distro ffmpeg (6.1 on 24.04 runners) is the
+      # step below, not apt — the distro ffmpeg (6.1 on 24.04 runners) is the
       # wrong ABI for FFmpeg.AutoGen 7.1.1 and must NOT end up in the archive.
       - name: Install libsecret (Linux)
         if: runner.os == 'Linux'
@@ -132,7 +132,7 @@ jobs:
           rm -f ../../runtimes/osx-arm64/native/libstreq_wg.dylib.h ../../runtimes/osx-arm64/native/libstreq_wg.h
 
       # Mobile heads (Android/iOS) need workloads not installed on these
-      # runners and build in their own jobs â€” so the desktop matrix uses a
+      # runners and build in their own jobs — so the desktop matrix uses a
       # solution that excludes them. The shared App project still multi-targets
       # the mobile TFMs, so IncludeMobileTargets=false strips them to net9.0 for
       # these builds (a solution build / restore evaluates every TFM otherwise).
@@ -145,7 +145,7 @@ jobs:
       - name: Test
         # -m:1: one test project at a time. Run side by side on windows-latest, Devices.Tests'
         # ONVIF stub cameras (HttpListener, i.e. http.sys) and Infrastructure.Tests' loopback
-        # TcpListeners â€” both on ports picked by the OS â€” made five ONVIF tests time out, most
+        # TcpListeners — both on ports picked by the OS — made five ONVIF tests time out, most
         # likely a request reaching the other project's listener. The tests take seconds anyway.
         run: dotnet test OpenIPC.Viewer.Desktop.slnx --configuration Release --no-build -m:1 --verbosity normal -p:IncludeMobileTargets=false
 
@@ -157,20 +157,6 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path publish/${{ matrix.rid }}/* -DestinationPath openipc-viewer-${{ matrix.rid }}.zip
-
-      # Setup .exe next to the portable zip (tools/windows-installer.iss). Inno Setup is on the
-      # Windows runner image; install it only if a future image drops it. Named without "win-x64"
-      # on purpose: the in-app updater picks Windows assets by that token and keeps offering the zip.
-      - name: Package (installer)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
-          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') }
-                 else { (Get-Item publish/${{ matrix.rid }}/OpenIPC.Viewer.Desktop.exe).VersionInfo.ProductVersion }
-          & $iscc /Qp "/DAppVersion=$ver" "/DSourceDir=$PWD\publish\${{ matrix.rid }}" "/DOutputDir=$PWD" tools/windows-installer.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Package (tar.gz)
         if: matrix.archive == 'tar.gz'
@@ -266,7 +252,6 @@ jobs:
           name: openipc-viewer-${{ matrix.rid }}
           path: |
             openipc-viewer-${{ matrix.rid }}.*
-            openipc-viewer-setup-*.exe
             velopack/${{ matrix.rid }}/*
           if-no-files-found: error
 
@@ -277,7 +262,7 @@ jobs:
       FFMPEG_VERSION: n7.1
       NDK_VERSION: r27c
       # Secrets are mapped to env so steps can gate on them (`if:` can't read
-      # secrets directly). Empty when the repo has no release keystore yet â€”
+      # secrets directly). Empty when the repo has no release keystore yet —
       # the APK then falls back to per-runner debug signing, exactly as before.
       ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -298,7 +283,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       # ubuntu-latest can preinstall a newer major SDK (.NET 11), which dotnet picks over 10.0.x
-      # without a global.json â€” causing `dotnet workload install android` to pull .NET 11 API 37
+      # without a global.json — causing `dotnet workload install android` to pull .NET 11 API 37
       # packs instead of the net10.0-android workload we target.
       - name: Pin .NET 10 SDK for Android build
         run: |
@@ -328,7 +313,7 @@ jobs:
           done
           exit 1
 
-      # FFmpeg .so build is the long pole (~15 min per ABI) â€” cache the output
+      # FFmpeg .so build is the long pole (~15 min per ABI) — cache the output
       # dirs for every ABI in one entry. Key on FFmpeg version + NDK version
       # + the build script hash so any of those changing invalidates the cache.
       - name: Cache FFmpeg android natives (arm + arm64 + x64)
@@ -370,7 +355,7 @@ jobs:
       # versionCode must grow monotonically or Android refuses to install the
       # new APK over the old one ("app already installed"). Derived from the
       # tag: major*1000000 + minor*10000 + patch*100 + rev, where rev is the
-      # rc/beta number (no number â†’ 1) and 99 for a final release â€” so a final
+      # rc/beta number (no number → 1) and 99 for a final release — so a final
       # always outranks its own rcs and the next patch's rc01 outranks the
       # final. Non-tag builds keep the csproj defaults (versionCode 1).
       - name: Compute APK version from tag
@@ -406,7 +391,7 @@ jobs:
 
       # One ABI per APK. `-r` alone is not enough: the Android SDK reads the plural
       # RuntimeIdentifiers to decide which lib/<abi> folders go into the package, so
-      # without it every "per-ABI" APK came out as the full universal one â€” three
+      # without it every "per-ABI" APK came out as the full universal one — three
       # times the size, because the managed assemblies are packed per ABI too.
       # --no-restore keeps the single RID out of NuGet's graph walk, where the
       # net9.0 libraries would resolve android-arm against the portable RID graph
@@ -511,7 +496,7 @@ jobs:
       - name: Build (Release, warnings as errors)
         run: dotnet build src/OpenIPC.Viewer.iOS/OpenIPC.Viewer.iOS.csproj -c Release -r ios-arm64 --no-restore -p:TreatWarningsAsErrors=true
 
-      # Unsigned IPA â€” TestFlight signing is post-MVP (Phase 11). The artifact
+      # Unsigned IPA — TestFlight signing is post-MVP (Phase 11). The artifact
       # is a Release-published app bundle suitable for ad-hoc install via Xcode
       # or for someone with credentials to sign + upload later.
       - name: Publish (ios-arm64, unsigned)
