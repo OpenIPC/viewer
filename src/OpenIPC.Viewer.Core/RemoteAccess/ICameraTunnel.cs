@@ -80,6 +80,16 @@ public interface IOverlayTunnel
 }
 
 /// <summary>
+/// Platform-specific check for whether the native <c>streq_wg</c> shared library is packaged
+/// inside the application bundle (for example, an Android APK's ABI-specific native libs) even
+/// when it is not present as a loose file under the application base directory.
+/// </summary>
+public interface IOverlayNativePackageProbe
+{
+    bool IsNativeLibraryPackaged();
+}
+
+/// <summary>
 /// Published availability state of the native <c>streq_wg</c> overlay library.
 /// </summary>
 public enum NativeOverlayAvailability

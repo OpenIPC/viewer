@@ -136,46 +136,109 @@ public sealed class NativeOverlayTunnelTests
     }
 
     [Fact]
-    public void LibraryResolver_enforces_trusted_fallback_search_and_caches_handle()
+    public void LibraryResolver_enforces_trusted_fallback_search_and_caches_handle_for_probe_and_resolve()
     {
-        var expectedHandle = new IntPtr(0x1234);
-        var directCalls = 0;
-        var fallbackCalls = 0;
-        System.Runtime.InteropServices.DllImportSearchPath? observedSearchPath = null;
+        const System.Runtime.InteropServices.DllImportSearchPath expectedTrusted =
+            System.Runtime.InteropServices.DllImportSearchPath.AssemblyDirectory
+            | System.Runtime.InteropServices.DllImportSearchPath.SafeDirectories;
 
-        var resolver = new NativeOverlayTunnel.LibraryResolver(
+        // 1) Cold Resolve path with unrestricted caller flags (LegacyBehavior) must clamp to expectedTrusted.
+        var resolveHandle = new IntPtr(0x1234);
+        var resolveDirectCalls = 0;
+        var resolveFallbackCalls = 0;
+        System.Runtime.InteropServices.DllImportSearchPath? resolveObservedFlags = null;
+
+        var resolveOnly = new NativeOverlayTunnel.LibraryResolver(
             baseDirectory: "/app",
             fileExists: _ => false,
             tryLoadDirect: (string _, out IntPtr handle) =>
             {
-                directCalls++;
+                resolveDirectCalls++;
                 handle = IntPtr.Zero;
                 return false;
             },
             tryLoadFallback: (string name, System.Reflection.Assembly _, System.Runtime.InteropServices.DllImportSearchPath? searchPath, out IntPtr handle) =>
             {
-                fallbackCalls++;
-                observedSearchPath = searchPath;
-                // Only succeed when the resolver enforces TrustedSearchPaths (reject ambient null/LegacyBehavior).
-                if (name == "streq_wg" && searchPath == NativeOverlayTunnel.TrustedSearchPaths)
+                resolveFallbackCalls++;
+                resolveObservedFlags = searchPath;
+                if (name == "streq_wg" && searchPath == expectedTrusted)
                 {
-                    handle = expectedHandle;
+                    handle = resolveHandle;
                     return true;
                 }
                 handle = IntPtr.Zero;
                 return false;
             });
 
-        // Passing LegacyBehavior (ambient CWD/PATH) must still be clamped to TrustedSearchPaths.
         Assert.Equal(
-            expectedHandle,
-            resolver.Resolve(
+            resolveHandle,
+            resolveOnly.Resolve(
                 "streq_wg",
                 typeof(NativeOverlayTunnel).Assembly,
                 System.Runtime.InteropServices.DllImportSearchPath.LegacyBehavior));
-        Assert.Equal(NativeOverlayTunnel.TrustedSearchPaths, observedSearchPath);
-        Assert.Equal(NativeOverlayAvailability.Available, resolver.Probe());
-        Assert.Equal(0, directCalls);
+        Assert.Equal(expectedTrusted, resolveObservedFlags);
+        // Subsequent Resolve and Probe reuse the cached handle without reloading.
+        Assert.Equal(resolveHandle, resolveOnly.Resolve("streq_wg", typeof(NativeOverlayTunnel).Assembly, null));
+        Assert.Equal(NativeOverlayAvailability.Available, resolveOnly.Probe());
+        Assert.Equal(0, resolveDirectCalls);
+        Assert.Equal(1, resolveFallbackCalls);
+
+        // 2) Cold Probe path on a separate fresh resolver must also enforce expectedTrusted and cache the handle.
+        var probeHandle = new IntPtr(0x2345);
+        var probeDirectCalls = 0;
+        var probeFallbackCalls = 0;
+        System.Runtime.InteropServices.DllImportSearchPath? probeObservedFlags = null;
+
+        var probeFirst = new NativeOverlayTunnel.LibraryResolver(
+            baseDirectory: "/app",
+            fileExists: _ => false,
+            tryLoadDirect: (string _, out IntPtr handle) =>
+            {
+                probeDirectCalls++;
+                handle = IntPtr.Zero;
+                return false;
+            },
+            tryLoadFallback: (string name, System.Reflection.Assembly _, System.Runtime.InteropServices.DllImportSearchPath? searchPath, out IntPtr handle) =>
+            {
+                probeFallbackCalls++;
+                probeObservedFlags = searchPath;
+                if (name == "streq_wg" && searchPath == expectedTrusted)
+                {
+                    handle = probeHandle;
+                    return true;
+                }
+                handle = IntPtr.Zero;
+                return false;
+            });
+
+        Assert.Equal(NativeOverlayAvailability.Available, probeFirst.Probe());
+        Assert.Equal(expectedTrusted, probeObservedFlags);
+        Assert.Equal(probeHandle, probeFirst.Resolve("streq_wg", typeof(NativeOverlayTunnel).Assembly, null));
+        Assert.Equal(0, probeDirectCalls);
+        Assert.Equal(1, probeFallbackCalls);
+    }
+
+    [Fact]
+    public void LibraryResolver_reports_load_failed_when_packaged_asset_fails_named_load()
+    {
+        var fallbackCalls = 0;
+        var packagedResolver = new NativeOverlayTunnel.LibraryResolver(
+            baseDirectory: "/app",
+            fileExists: _ => false,
+            tryLoadDirect: (string _, out IntPtr handle) =>
+            {
+                handle = IntPtr.Zero;
+                return false;
+            },
+            tryLoadFallback: (string _, System.Reflection.Assembly _, System.Runtime.InteropServices.DllImportSearchPath? _, out IntPtr handle) =>
+            {
+                fallbackCalls++;
+                handle = IntPtr.Zero;
+                return false;
+            },
+            isPackaged: () => true);
+
+        Assert.Equal(NativeOverlayAvailability.LoadFailed, packagedResolver.Probe());
         Assert.Equal(1, fallbackCalls);
     }
 
@@ -276,6 +339,53 @@ public sealed class NativeOverlayTunnelTests
         var attemptsAfterSuccess = directAttempts;
         Assert.Equal(expectedHandle, resolver.Resolve("streq_wg", typeof(NativeOverlayTunnel).Assembly, null));
         Assert.Equal(attemptsAfterSuccess, directAttempts);
+    }
+
+    [Fact]
+    public async Task PInvokeNativeOverlayLibrary_forced_retry_from_failure_notification_starts_new_probe()
+    {
+        var expectedHandle = new IntPtr(0x9abc);
+        var loadable = false;
+
+        var resolver = new NativeOverlayTunnel.LibraryResolver(
+            baseDirectory: "/app",
+            fileExists: _ => true,
+            tryLoadDirect: (string _, out IntPtr handle) =>
+            {
+                if (Volatile.Read(ref loadable))
+                {
+                    handle = expectedHandle;
+                    return true;
+                }
+                handle = IntPtr.Zero;
+                return false;
+            },
+            tryLoadFallback: (string _, System.Reflection.Assembly _, System.Runtime.InteropServices.DllImportSearchPath? _, out IntPtr handle) =>
+            {
+                handle = IntPtr.Zero;
+                return false;
+            });
+
+        var lib = new NativeOverlayTunnel.PInvokeNativeOverlayLibrary(resolver);
+        Task<NativeOverlayAvailability>? retryTask = null;
+
+        lib.AvailabilityChanged += (_, _) =>
+        {
+            if (lib.Availability == NativeOverlayAvailability.LoadFailed && retryTask is null)
+            {
+                Volatile.Write(ref loadable, true);
+                retryTask = lib.ProbeAvailabilityAsync(forceRetry: true, CancellationToken.None);
+            }
+        };
+
+        var initial = await lib.ProbeAvailabilityAsync(forceRetry: false, CancellationToken.None);
+        Assert.Equal(NativeOverlayAvailability.LoadFailed, initial);
+        Assert.NotNull(retryTask);
+
+        var retried = await retryTask!;
+        Assert.Equal(NativeOverlayAvailability.Available, retried);
+        Assert.Equal(NativeOverlayAvailability.Available, lib.Availability);
+        Assert.Equal(expectedHandle, resolver.Resolve("streq_wg", typeof(NativeOverlayTunnel).Assembly, null));
     }
 
     private sealed class FakeNativeLibrary : INativeOverlayLibrary

@@ -53,9 +53,18 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     private int _listenPort;
     private bool _disposed;
 
-    public NativeOverlayTunnel(ILogger<NativeOverlayTunnel> logger)
-        : this(logger, PInvokeNativeOverlayLibrary.Instance, DefaultProbeTimeoutMs)
+    public NativeOverlayTunnel(
+        ILogger<NativeOverlayTunnel> logger,
+        IOverlayNativePackageProbe? packageProbe = null)
+        : this(logger, ConfigureDefaultLibrary(packageProbe), DefaultProbeTimeoutMs)
     {
+    }
+
+    private static INativeOverlayLibrary ConfigureDefaultLibrary(IOverlayNativePackageProbe? packageProbe)
+    {
+        if (packageProbe is not null)
+            PInvokeNativeOverlayLibrary.ConfigurePackageProbe(packageProbe.IsNativeLibraryPackaged);
+        return PInvokeNativeOverlayLibrary.Instance;
     }
 
     internal NativeOverlayTunnel(
@@ -512,18 +521,27 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         private readonly TryLoadDirectDelegate _tryLoadDirect;
         private readonly TryLoadFallbackDelegate _tryLoadFallback;
         private readonly object _loadGate = new();
+        private Func<bool>? _isPackaged;
         private IntPtr _loadedHandle;
 
         internal LibraryResolver(
             string baseDirectory,
             Func<string, bool> fileExists,
             TryLoadDirectDelegate tryLoadDirect,
-            TryLoadFallbackDelegate tryLoadFallback)
+            TryLoadFallbackDelegate tryLoadFallback,
+            Func<bool>? isPackaged = null)
         {
             _baseDirectory = baseDirectory;
             _fileExists = fileExists;
             _tryLoadDirect = tryLoadDirect;
             _tryLoadFallback = tryLoadFallback;
+            _isPackaged = isPackaged;
+        }
+
+        internal void SetPackageProbe(Func<bool>? isPackaged)
+        {
+            lock (_loadGate)
+                _isPackaged = isPackaged;
         }
 
         // Probe availability using the same cached loader as P/Invoke and keep any loaded handle
@@ -560,7 +578,8 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
                     return NativeOverlayAvailability.Available;
                 }
 
-                return sawBundledFile
+                var isPresent = sawBundledFile || (_isPackaged?.Invoke() == true);
+                return isPresent
                     ? NativeOverlayAvailability.LoadFailed
                     : NativeOverlayAvailability.NotBundled;
             }
@@ -607,6 +626,9 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             NativeLibrary.TryLoad);
 
         internal static readonly PInvokeNativeOverlayLibrary Instance = new(DefaultResolver);
+
+        internal static void ConfigurePackageProbe(Func<bool>? isPackaged) =>
+            DefaultResolver.SetPackageProbe(isPackaged);
 
         private readonly LibraryResolver _resolver;
         private readonly object _probeGate = new();
@@ -672,7 +694,12 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         private NativeOverlayAvailability RunProbe()
         {
             var result = _resolver.Probe();
-            var previous = (NativeOverlayAvailability)Interlocked.Exchange(ref _availability, (int)result);
+            NativeOverlayAvailability previous;
+            lock (_probeGate)
+            {
+                previous = (NativeOverlayAvailability)Interlocked.Exchange(ref _availability, (int)result);
+                _inFlightProbe = null;
+            }
             if (previous != result)
                 AvailabilityChanged?.Invoke(this, EventArgs.Empty);
             return result;

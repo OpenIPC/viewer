@@ -66,6 +66,8 @@ internal static class Composition
         // services — the phones this runs on often have none.
         services.AddSingleton<OpenIPC.Viewer.Core.Streq.IPushTransport>(
             _ => new Push.UnifiedPushTransport(context));
+        services.AddSingleton<OpenIPC.Viewer.Core.RemoteAccess.IOverlayNativePackageProbe>(
+            _ => new Platform.AndroidOverlayNativePackageProbe(context));
 
         services.AddSharedServices();
 

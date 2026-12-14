@@ -996,6 +996,10 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
                     loc["Settings.Streq.Overlay.FallbackDetail"],
                 OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.LoadFailed =>
                     loc["Settings.Streq.Overlay.LoadFailedDetail"],
+                OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.Unknown =>
+                    loc["Settings.Streq.Overlay.CheckingDetail"],
+                OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.NotBundled =>
+                    loc["Settings.Streq.Overlay.UnavailableDetail"],
                 _ => loc["Settings.Streq.Overlay.UnavailableDetail"],
             };
         }
