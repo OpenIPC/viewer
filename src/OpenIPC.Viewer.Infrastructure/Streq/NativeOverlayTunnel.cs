@@ -18,6 +18,12 @@ namespace OpenIPC.Viewer.Infrastructure.Streq;
 internal interface INativeOverlayLibrary
 {
     bool IsAvailable { get; }
+    NativeOverlayAvailability Availability => IsAvailable
+        ? NativeOverlayAvailability.Available
+        : NativeOverlayAvailability.NotBundled;
+    Task<NativeOverlayAvailability> ProbeAvailabilityAsync(bool forceRetry, CancellationToken ct) =>
+        Task.FromResult(Availability);
+    event EventHandler? AvailabilityChanged { add { } remove { } }
     int Open(string uapiConfig, string localIp, int mtu);
     int ForwardTcp(int handle, string targetIp, int targetPort);
     int ProbeTcp(int handle, string targetIp, int targetPort, int timeoutMs);
@@ -47,9 +53,18 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     private int _listenPort;
     private bool _disposed;
 
-    public NativeOverlayTunnel(ILogger<NativeOverlayTunnel> logger)
-        : this(logger, PInvokeNativeOverlayLibrary.Instance, DefaultProbeTimeoutMs)
+    public NativeOverlayTunnel(
+        ILogger<NativeOverlayTunnel> logger,
+        IOverlayNativePackageProbe? packageProbe = null)
+        : this(logger, ConfigureDefaultLibrary(packageProbe), DefaultProbeTimeoutMs)
     {
+    }
+
+    private static INativeOverlayLibrary ConfigureDefaultLibrary(IOverlayNativePackageProbe? packageProbe)
+    {
+        if (packageProbe is not null)
+            PInvokeNativeOverlayLibrary.ConfigurePackageProbe(packageProbe.IsNativeLibraryPackaged);
+        return PInvokeNativeOverlayLibrary.Instance;
     }
 
     internal NativeOverlayTunnel(
@@ -60,13 +75,33 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         _logger = logger;
         _native = native;
         _probeTimeoutMs = probeTimeoutMs > 0 ? probeTimeoutMs : DefaultProbeTimeoutMs;
+        _native.AvailabilityChanged += OnNativeAvailabilityChanged;
     }
 
     /// <summary>
-    /// True when the native <c>streq_wg</c> shared library can be resolved and loaded on this host.
-    /// Checked before generating keys or contacting the coordinator for self-enrollment.
+    /// True when the native <c>streq_wg</c> shared library has been loaded and cached on this host.
+    /// Non-blocking: reads only the published availability state.
     /// </summary>
     public bool IsNativeAvailable => _native.IsAvailable;
+
+    /// <summary>
+    /// Published availability state of the native <c>streq_wg</c> shared library (non-blocking).
+    /// </summary>
+    public NativeOverlayAvailability NativeAvailability => _native.Availability;
+
+    /// <summary>Raised when <see cref="NativeAvailability"/> changes after a background probe or retry.</summary>
+    public event EventHandler? AvailabilityChanged;
+
+    /// <summary>
+    /// Runs (or awaits) an off-UI-thread availability probe for the native <c>streq_wg</c> library.
+    /// Successful handles are cached for the process lifetime; failed probes can be retried when
+    /// <paramref name="forceRetry"/> is <c>true</c>.
+    /// </summary>
+    public Task<NativeOverlayAvailability> ProbeNativeAvailabilityAsync(bool forceRetry, CancellationToken ct) =>
+        _native.ProbeAvailabilityAsync(forceRetry, ct);
+
+    private void OnNativeAvailabilityChanged(object? sender, EventArgs e) =>
+        AvailabilityChanged?.Invoke(this, EventArgs.Empty);
 
     public bool IsUp
     {
@@ -467,7 +502,13 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             _disposed = true;
             StopLocked();
         }
+        _native.AvailabilityChanged -= OnNativeAvailabilityChanged;
     }
+
+    // Restrict fallback native loading and P/Invoke's default search to trusted directories
+    // (assembly directory and SafeDirectories, excluding the current working directory and PATH).
+    internal const DllImportSearchPath TrustedSearchPaths =
+        DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories;
 
     internal delegate bool TryLoadDirectDelegate(string libraryPath, out IntPtr handle);
     internal delegate bool TryLoadFallbackDelegate(
@@ -480,27 +521,69 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         private readonly TryLoadDirectDelegate _tryLoadDirect;
         private readonly TryLoadFallbackDelegate _tryLoadFallback;
         private readonly object _loadGate = new();
+        private Func<bool>? _isPackaged;
         private IntPtr _loadedHandle;
 
         internal LibraryResolver(
             string baseDirectory,
             Func<string, bool> fileExists,
             TryLoadDirectDelegate tryLoadDirect,
-            TryLoadFallbackDelegate tryLoadFallback)
+            TryLoadFallbackDelegate tryLoadFallback,
+            Func<bool>? isPackaged = null)
         {
             _baseDirectory = baseDirectory;
             _fileExists = fileExists;
             _tryLoadDirect = tryLoadDirect;
             _tryLoadFallback = tryLoadFallback;
+            _isPackaged = isPackaged;
         }
 
-        // Probe availability using the same cached resolver as P/Invoke and keep any loaded handle
+        internal void SetPackageProbe(Func<bool>? isPackaged)
+        {
+            lock (_loadGate)
+                _isPackaged = isPackaged;
+        }
+
+        // Probe availability using the same cached loader as P/Invoke and keep any loaded handle
         // for the process lifetime: streq_wg is a Go -buildmode=c-shared library whose runtime
         // starts background OS threads (sysmon/GC) and installs signal handlers on dlopen and does
         // not support dlclose. Calling NativeLibrary.Free unmaps executable pages while Go threads
         // are still running, causing an immediate SIGSEGV on Linux.
-        internal bool IsAvailable() =>
-            Resolve(LibraryName, typeof(NativeOverlayTunnel).Assembly, null) != IntPtr.Zero;
+        // Failed probes leave _loadedHandle == IntPtr.Zero so a later explicit retry can succeed.
+        internal NativeOverlayAvailability Probe()
+        {
+            lock (_loadGate)
+            {
+                if (_loadedHandle != IntPtr.Zero)
+                    return NativeOverlayAvailability.Available;
+
+                var sawBundledFile = false;
+                foreach (var candidate in PInvokeNativeOverlayLibrary.CandidatePaths(_baseDirectory))
+                {
+                    if (_fileExists(candidate))
+                    {
+                        sawBundledFile = true;
+                        if (_tryLoadDirect(candidate, out var direct) && direct != IntPtr.Zero)
+                        {
+                            _loadedHandle = direct;
+                            return NativeOverlayAvailability.Available;
+                        }
+                    }
+                }
+
+                if (_tryLoadFallback(LibraryName, typeof(NativeOverlayTunnel).Assembly, TrustedSearchPaths, out var fallback)
+                    && fallback != IntPtr.Zero)
+                {
+                    _loadedHandle = fallback;
+                    return NativeOverlayAvailability.Available;
+                }
+
+                var isPresent = sawBundledFile || (_isPackaged?.Invoke() == true);
+                return isPresent
+                    ? NativeOverlayAvailability.LoadFailed
+                    : NativeOverlayAvailability.NotBundled;
+            }
+        }
 
         internal IntPtr Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
         {
@@ -521,7 +604,9 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
                     }
                 }
 
-                if (_tryLoadFallback(libraryName, assembly, searchPath, out var fallback) && fallback != IntPtr.Zero)
+                // Always enforce TrustedSearchPaths rather than forwarding an unrestricted caller
+                // searchPath (such as null or LegacyBehavior), so CWD and PATH are never searched.
+                if (_tryLoadFallback(libraryName, assembly, TrustedSearchPaths, out var fallback) && fallback != IntPtr.Zero)
                 {
                     _loadedHandle = fallback;
                     return fallback;
@@ -532,15 +617,23 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         }
     }
 
-    private sealed class PInvokeNativeOverlayLibrary : INativeOverlayLibrary
+    internal sealed class PInvokeNativeOverlayLibrary : INativeOverlayLibrary
     {
-        internal static readonly PInvokeNativeOverlayLibrary Instance = new();
-        private static readonly LibraryResolver Resolver = new(
+        private static readonly LibraryResolver DefaultResolver = new(
             AppContext.BaseDirectory,
             File.Exists,
             NativeLibrary.TryLoad,
             NativeLibrary.TryLoad);
-        private static readonly Lazy<bool> Available = new(Resolver.IsAvailable);
+
+        internal static readonly PInvokeNativeOverlayLibrary Instance = new(DefaultResolver);
+
+        internal static void ConfigurePackageProbe(Func<bool>? isPackaged) =>
+            DefaultResolver.SetPackageProbe(isPackaged);
+
+        private readonly LibraryResolver _resolver;
+        private readonly object _probeGate = new();
+        private volatile int _availability = (int)NativeOverlayAvailability.Unknown;
+        private Task<NativeOverlayAvailability>? _inFlightProbe;
 
         static PInvokeNativeOverlayLibrary()
         {
@@ -554,7 +647,63 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             }
         }
 
-        public bool IsAvailable => Available.Value;
+        internal PInvokeNativeOverlayLibrary(LibraryResolver resolver)
+        {
+            _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        }
+
+        public NativeOverlayAvailability Availability => (NativeOverlayAvailability)_availability;
+
+        public bool IsAvailable => Availability == NativeOverlayAvailability.Available;
+
+        public event EventHandler? AvailabilityChanged;
+
+        public Task<NativeOverlayAvailability> ProbeAvailabilityAsync(bool forceRetry, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var current = Availability;
+            if (current == NativeOverlayAvailability.Available)
+                return Task.FromResult(NativeOverlayAvailability.Available);
+            if (!forceRetry && current != NativeOverlayAvailability.Unknown)
+                return Task.FromResult(current);
+
+            Task<NativeOverlayAvailability> task;
+            lock (_probeGate)
+            {
+                current = Availability;
+                if (current == NativeOverlayAvailability.Available)
+                    return Task.FromResult(NativeOverlayAvailability.Available);
+                if (!forceRetry && current != NativeOverlayAvailability.Unknown)
+                    return Task.FromResult(current);
+
+                if (_inFlightProbe is { IsCompleted: false } existing)
+                {
+                    task = existing;
+                }
+                else
+                {
+                    task = Task.Run(RunProbe);
+                    _inFlightProbe = task;
+                }
+            }
+
+            return ct.CanBeCanceled ? task.WaitAsync(ct) : task;
+        }
+
+        private NativeOverlayAvailability RunProbe()
+        {
+            var result = _resolver.Probe();
+            NativeOverlayAvailability previous;
+            lock (_probeGate)
+            {
+                previous = (NativeOverlayAvailability)Interlocked.Exchange(ref _availability, (int)result);
+                _inFlightProbe = null;
+            }
+            if (previous != result)
+                AvailabilityChanged?.Invoke(this, EventArgs.Empty);
+            return result;
+        }
 
         public int Open(string uapiConfig, string localIp, int mtu) =>
             NativeMethods.streq_wg_open(uapiConfig, localIp, mtu);
@@ -575,7 +724,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             NativeMethods.streq_wg_close(handle);
 
         internal static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath) =>
-            Resolver.Resolve(libraryName, assembly, searchPath);
+            DefaultResolver.Resolve(libraryName, assembly, searchPath);
 
         internal static IEnumerable<string> CandidatePaths(string baseDirectory)
         {
@@ -618,21 +767,27 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     private static class NativeMethods
     {
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        [DefaultDllImportSearchPaths(TrustedSearchPaths)]
         internal static extern int streq_wg_open(string uapiConfig, string localIp, int mtu);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        [DefaultDllImportSearchPaths(TrustedSearchPaths)]
         internal static extern int streq_wg_forward_tcp(int handle, string targetIp, int targetPort);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        [DefaultDllImportSearchPaths(TrustedSearchPaths)]
         internal static extern int streq_wg_probe_tcp(int handle, string targetIp, int targetPort, int timeoutMs);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        [DefaultDllImportSearchPaths(TrustedSearchPaths)]
         internal static extern int streq_wg_ipc_set(int handle, string uapiConfig);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        [DefaultDllImportSearchPaths(TrustedSearchPaths)]
         internal static extern long streq_wg_peer_handshake(int handle, string peerPubKeyHex, out long outRxBytes);
 
         [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+        [DefaultDllImportSearchPaths(TrustedSearchPaths)]
         internal static extern void streq_wg_close(int handle);
     }
 }

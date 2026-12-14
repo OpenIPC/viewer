@@ -958,14 +958,16 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         ShowStreqOverlayStatus = true;
         var isUp = _overlay.IsUp;
         var isConnecting = _overlay.IsConnecting;
-        var isNative = _overlay.IsNativeAvailable;
+        var availability = _overlay.NativeAvailability;
+        var canReconnect = availability is OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.Available
+            or OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.LoadFailed;
         var ip = _overlay.OverlayIp;
         var isOffline = StreqIsOffline;
 
         StreqOverlayIsUp = isUp && !isOffline;
         StreqOverlayIsConnecting = !isUp && isConnecting && !isOffline;
         StreqOverlayIsFallback = !StreqOverlayIsUp && !StreqOverlayIsConnecting;
-        StreqOverlayCanReconnect = isNative;
+        StreqOverlayCanReconnect = canReconnect;
         ReconnectStreqOverlayCommand.NotifyCanExecuteChanged();
 
         if (isOffline)
@@ -988,14 +990,26 @@ public sealed partial class SettingsPageViewModel : ViewModelBase, IStreqCameraH
         else
         {
             StreqOverlayTitleText = loc["Settings.Streq.Overlay.Fallback"];
-            StreqOverlayDetailText = isNative
-                ? loc["Settings.Streq.Overlay.FallbackDetail"]
-                : loc["Settings.Streq.Overlay.UnavailableDetail"];
+            StreqOverlayDetailText = availability switch
+            {
+                OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.Available =>
+                    loc["Settings.Streq.Overlay.FallbackDetail"],
+                OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.LoadFailed =>
+                    loc["Settings.Streq.Overlay.LoadFailedDetail"],
+                OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.Unknown =>
+                    loc["Settings.Streq.Overlay.CheckingDetail"],
+                OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.NotBundled =>
+                    loc["Settings.Streq.Overlay.UnavailableDetail"],
+                _ => loc["Settings.Streq.Overlay.UnavailableDetail"],
+            };
         }
     }
 
     private bool CanReconnectStreqOverlay() =>
-        _overlay is { IsNativeAvailable: true } && !StreqOverlayIsConnecting && !StreqIsBusy;
+        _overlay?.NativeAvailability is OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.Available
+            or OpenIPC.Viewer.Core.RemoteAccess.NativeOverlayAvailability.LoadFailed
+        && !StreqOverlayIsConnecting
+        && !StreqIsBusy;
 
     [RelayCommand(CanExecute = nameof(CanReconnectStreqOverlay))]
     private async Task ReconnectStreqOverlayAsync()

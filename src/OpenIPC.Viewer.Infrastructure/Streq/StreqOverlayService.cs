@@ -54,6 +54,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         _nodeKind = nodeKind ?? (() => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? "App" : "Desktop");
         _p2p = p2p;
         _hub = hub;
+        _tunnel.AvailabilityChanged += OnTunnelAvailabilityChanged;
     }
 
     public bool IsUp
@@ -66,6 +67,8 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
     }
 
     public bool IsNativeAvailable => _tunnel.IsNativeAvailable;
+
+    public NativeOverlayAvailability NativeAvailability => _tunnel.NativeAvailability;
 
     public bool IsConnecting
     {
@@ -89,11 +92,13 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
 
     private void RaiseStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 
+    private void OnTunnelAvailabilityChanged(object? sender, EventArgs e) => RaiseStateChanged();
+
     public Task<bool> ReconnectAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         Stop();
-        return EnsureStartedAsync(ct);
+        return EnsureStartedInternalAsync(forceNativeRetry: true, ct);
     }
 
     public void StartInBackground()
@@ -117,11 +122,15 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         }
     }
 
-    public Task<bool> EnsureStartedAsync(CancellationToken ct)
+    public Task<bool> EnsureStartedAsync(CancellationToken ct) =>
+        EnsureStartedInternalAsync(forceNativeRetry: false, ct);
+
+    private Task<bool> EnsureStartedInternalAsync(bool forceNativeRetry, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
-        if (!_tunnel.IsNativeAvailable)
+        if (!forceNativeRetry
+            && _tunnel.NativeAvailability is NativeOverlayAvailability.NotBundled or NativeOverlayAvailability.LoadFailed)
             return Task.FromResult(false);
 
         Task<bool> task;
@@ -143,7 +152,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
                 var gen = _generation;
                 var attemptId = ++_nextAttemptId;
                 var sessionToken = _sessionCts.Token;
-                task = StartCoreAsync(gen, attemptId, sessionToken, ct);
+                task = StartCoreAsync(gen, attemptId, sessionToken, ct, forceNativeRetry);
                 if (!task.IsCompleted)
                 {
                     _inFlight = task;
@@ -160,13 +169,25 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
         return ct.CanBeCanceled ? task.WaitAsync(ct) : task;
     }
 
-    private async Task<bool> StartCoreAsync(long gen, long attemptId, CancellationToken sessionToken, CancellationToken callerCt)
+    private async Task<bool> StartCoreAsync(
+        long gen,
+        long attemptId,
+        CancellationToken sessionToken,
+        CancellationToken callerCt,
+        bool forceNativeRetry)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionToken, callerCt);
         var ct = linked.Token;
 
         try
         {
+            var availability = await _tunnel.ProbeNativeAvailabilityAsync(forceNativeRetry, ct).ConfigureAwait(false);
+            if (availability != NativeOverlayAvailability.Available)
+                return false;
+
+            if (!IsCurrentGeneration(gen))
+                return false;
+
             var bearer = await _secrets.GetAsync(StreqSecretKeys.Bearer, ct).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(bearer))
                 return false;
@@ -399,6 +420,7 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
             oldCts = _sessionCts;
         }
 
+        _tunnel.AvailabilityChanged -= OnTunnelAvailabilityChanged;
         CancelAndDispose(oldCts);
         _p2p?.Reset();
         _tunnel.Stop();
