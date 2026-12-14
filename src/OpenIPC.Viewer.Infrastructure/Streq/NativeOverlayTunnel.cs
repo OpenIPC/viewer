@@ -473,6 +473,8 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     {
         internal static readonly PInvokeNativeOverlayLibrary Instance = new();
         private static readonly Lazy<bool> Available = new(ProbeLibraryAvailable);
+        private static readonly object LoadGate = new();
+        private static IntPtr _loadedHandle;
 
         static PInvokeNativeOverlayLibrary()
         {
@@ -506,13 +508,20 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         public void Close(int handle) =>
             NativeMethods.streq_wg_close(handle);
 
+        // Check for the bundled library on disk rather than calling NativeLibrary.TryLoad +
+        // NativeLibrary.Free: streq_wg is a Go -buildmode=c-shared library whose runtime starts
+        // background OS threads (sysmon/GC) and installs signal handlers on dlopen and does not
+        // support dlclose. Unloading it via NativeLibrary.Free unmaps executable pages while Go
+        // threads are still running, causing an immediate SIGSEGV on Linux.
         private static bool ProbeLibraryAvailable()
         {
-            var handle = ResolveLibrary(LibraryName, typeof(NativeOverlayTunnel).Assembly, null);
-            if (handle == IntPtr.Zero)
-                return false;
-            NativeLibrary.Free(handle);
-            return true;
+            foreach (var candidate in CandidatePaths(AppContext.BaseDirectory))
+            {
+                if (File.Exists(candidate))
+                    return true;
+            }
+
+            return false;
         }
 
         internal static IntPtr ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
@@ -520,15 +529,28 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             if (!string.Equals(libraryName, LibraryName, StringComparison.Ordinal))
                 return IntPtr.Zero;
 
-            foreach (var candidate in CandidatePaths(AppContext.BaseDirectory))
+            lock (LoadGate)
             {
-                if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var direct))
-                    return direct;
-            }
+                if (_loadedHandle != IntPtr.Zero)
+                    return _loadedHandle;
 
-            return NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var fallback)
-                ? fallback
-                : IntPtr.Zero;
+                foreach (var candidate in CandidatePaths(AppContext.BaseDirectory))
+                {
+                    if (File.Exists(candidate) && NativeLibrary.TryLoad(candidate, out var direct))
+                    {
+                        _loadedHandle = direct;
+                        return direct;
+                    }
+                }
+
+                if (NativeLibrary.TryLoad(libraryName, assembly, searchPath, out var fallback))
+                {
+                    _loadedHandle = fallback;
+                    return fallback;
+                }
+
+                return IntPtr.Zero;
+            }
         }
 
         internal static IEnumerable<string> CandidatePaths(string baseDirectory)
