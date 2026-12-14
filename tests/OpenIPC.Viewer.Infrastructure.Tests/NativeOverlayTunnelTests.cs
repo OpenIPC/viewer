@@ -135,6 +135,63 @@ public sealed class NativeOverlayTunnelTests
         Assert.Equal(0, fake.ForwardCalls);
     }
 
+    [Fact]
+    public void LibraryResolver_reports_available_and_caches_handle_for_fallback_only_library()
+    {
+        var expectedHandle = new IntPtr(0x1234);
+        var directCalls = 0;
+        var fallbackCalls = 0;
+
+        var resolver = new NativeOverlayTunnel.LibraryResolver(
+            baseDirectory: "/app",
+            fileExists: _ => false,
+            tryLoadDirect: (string _, out IntPtr handle) =>
+            {
+                directCalls++;
+                handle = IntPtr.Zero;
+                return false;
+            },
+            tryLoadFallback: (string name, System.Reflection.Assembly _, System.Runtime.InteropServices.DllImportSearchPath? _, out IntPtr handle) =>
+            {
+                fallbackCalls++;
+                handle = name == "streq_wg" ? expectedHandle : IntPtr.Zero;
+                return handle != IntPtr.Zero;
+            });
+
+        Assert.True(resolver.IsAvailable());
+        Assert.Equal(expectedHandle, resolver.Resolve("streq_wg", typeof(NativeOverlayTunnel).Assembly, null));
+        Assert.Equal(0, directCalls);
+        Assert.Equal(1, fallbackCalls);
+    }
+
+    [Fact]
+    public void LibraryResolver_reports_unavailable_for_unloadable_bundled_file()
+    {
+        var directCalls = 0;
+        var fallbackCalls = 0;
+
+        var resolver = new NativeOverlayTunnel.LibraryResolver(
+            baseDirectory: "/app",
+            fileExists: _ => true,
+            tryLoadDirect: (string _, out IntPtr handle) =>
+            {
+                directCalls++;
+                handle = IntPtr.Zero;
+                return false;
+            },
+            tryLoadFallback: (string _, System.Reflection.Assembly _, System.Runtime.InteropServices.DllImportSearchPath? _, out IntPtr handle) =>
+            {
+                fallbackCalls++;
+                handle = IntPtr.Zero;
+                return false;
+            });
+
+        Assert.False(resolver.IsAvailable());
+        Assert.Equal(IntPtr.Zero, resolver.Resolve("streq_wg", typeof(NativeOverlayTunnel).Assembly, null));
+        Assert.True(directCalls >= 1);
+        Assert.True(fallbackCalls >= 1);
+    }
+
     private sealed class FakeNativeLibrary : INativeOverlayLibrary
     {
         private int _nextHandle = 1;
