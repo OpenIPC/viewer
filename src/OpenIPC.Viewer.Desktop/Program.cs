@@ -15,10 +15,11 @@ internal static class Program
         // One AUMID for the process, the installer's shortcuts (vpk pack --aumid in build.yml) and
         // toasts, so the taskbar groups the window with its shortcut and toasts carry our name/icon.
         // Must equal WindowsToastNotifier.AppUserModelId (a literal here: that class is Windows-only).
-        Velopack.VelopackApp.Build()
-            .SetAppUserModelId("OpenIPC.Viewer")
-            .OnBeforeUninstallFastCallback(_ => UrlSchemeRegistration.RemoveIfOwnedByThisExe())
-            .Run();
+        var velopack = Velopack.VelopackApp.Build().SetAppUserModelId("OpenIPC.Viewer");
+        // Velopack only raises the uninstall hook on Windows, and marks it Windows-only (CA1416).
+        if (OperatingSystem.IsWindows())
+            velopack = velopack.OnBeforeUninstallFastCallback(_ => UrlSchemeRegistration.RemoveIfOwnedByThisExe());
+        velopack.Run();
 
 #if DEBUG
         // Route System.Diagnostics.Trace (and Avalonia's LogToTrace) to the console
