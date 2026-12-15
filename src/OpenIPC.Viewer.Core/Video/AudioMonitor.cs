@@ -13,6 +13,9 @@ namespace OpenIPC.Viewer.Core.Video;
 // Default is muted: a freshly opened camera must never blast audio unprompted.
 public sealed class AudioMonitor : IDisposable
 {
+    // Software gain upper bound (200%, VLC-style amplification for quiet camera mics).
+    public const float MaxVolume = 2.0f;
+
     private readonly IAudioOutput _output;
     private readonly object _gate = new();
 
@@ -55,14 +58,15 @@ public sealed class AudioMonitor : IDisposable
         }
     }
 
-    // Linear gain 0..1. Independent of Muted — toggling mute does not lose the
-    // user's chosen level.
+    // Linear gain 0..MaxVolume (0..200%; 1.0 = unity, > 1.0 amplifies with
+    // S16 saturation clamping). Independent of Muted — toggling mute does not
+    // lose the user's chosen level.
     public float Volume
     {
         get { lock (_gate) return _volume; }
         set
         {
-            var clamped = Math.Clamp(value, 0f, 1f);
+            var clamped = Math.Clamp(value, 0f, MaxVolume);
             lock (_gate)
             {
                 if (Math.Abs(_volume - clamped) < 0.0001f) return;
@@ -73,20 +77,39 @@ public sealed class AudioMonitor : IDisposable
     }
 
     // Start routing this camera's audio to the speakers. Replaces any previous
-    // source (one-source policy). No-op if the same camera is already attached.
-    public void Attach(IVideoSession session, CameraId cameraId)
+    // source (one-source policy). When volume is supplied, installs it atomically
+    // under the same lock after detaching the old source and before subscribing
+    // to the new one, so the outgoing camera can never play at the incoming gain.
+    public void Attach(IVideoSession session, CameraId cameraId, float? volume = null)
     {
         if (session is null) throw new ArgumentNullException(nameof(session));
         if (!_output.IsAvailable) return;
 
+        var changed = false;
         lock (_gate)
         {
-            if (_attachedTo == cameraId && _subscription is not null) return;
-            DetachLocked();
-            _attachedTo = cameraId;
-            _subscription = session.AudioFrames.Subscribe(new FrameObserver(this));
+            var sameSource = _attachedTo == cameraId && _subscription is not null;
+            if (!sameSource)
+            {
+                DetachLocked();
+                if (volume is { } v)
+                    _volume = Math.Clamp(v, 0f, MaxVolume);
+                _attachedTo = cameraId;
+                _subscription = session.AudioFrames.Subscribe(new FrameObserver(this));
+                changed = true;
+            }
+            else if (volume is { } v)
+            {
+                var clamped = Math.Clamp(v, 0f, MaxVolume);
+                if (Math.Abs(_volume - clamped) >= 0.0001f)
+                {
+                    _volume = clamped;
+                    changed = true;
+                }
+            }
         }
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (changed)
+            Changed?.Invoke(this, EventArgs.Empty);
     }
 
     // Stop routing audio. If a specific camera is passed, only detach when that
@@ -138,7 +161,7 @@ public sealed class AudioMonitor : IDisposable
         if (muted || volume <= 0f) return;
 
         var pcm = frame.Pcm16;
-        if (volume >= 0.999f)
+        if (Math.Abs(volume - 1.0f) < 0.001f)
         {
             _output.Write(pcm);
             return;

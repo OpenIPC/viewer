@@ -480,23 +480,55 @@
                               Stroke="White" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center" />
                       </Button>
 
-                      <!-- Listen toggle (Phase 17): makes this tile the single
-                           audio source. Shown when a native sink exists. -->
-                      <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="44,8,8,8"
-                              Command="{Binding ToggleListenCommand}"
-                              IsVisible="{Binding AudioAvailable}"
-                              Background="#80000000" CornerRadius="14"
-                              Width="28" Height="28" Padding="0"
-                              ToolTip.Tip="{Binding [CameraPage.Tooltip.Listen], Source={x:Static svc:Localizer.Instance}}">
-                        <Panel>
-                          <Path Classes="lucide" Data="{StaticResource IconVolume}"
-                                Stroke="{StaticResource AccentBrush}" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                IsVisible="{Binding IsListening}" />
-                          <Path Classes="lucide" Data="{StaticResource IconVolumeMuted}"
-                                Stroke="White" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                IsVisible="{Binding !IsListening}" />
-                        </Panel>
-                      </Button>
+                      <!-- Listen toggle + compact volume flyout trigger (Phase 17):
+                           makes this tile the single audio source; the compact %
+                           pill fits even in dense 8-column grids and opens a
+                           flyout with the 0..200% slider without clipping or
+                           overlapping the bottom-right stats badge. -->
+                      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                  Margin="44,8,8,8" Orientation="Horizontal" Spacing="4"
+                                  IsVisible="{Binding AudioAvailable}">
+                        <Button Command="{Binding ToggleListenCommand}"
+                                Background="#80000000" CornerRadius="14"
+                                Width="28" Height="28" Padding="0"
+                                ToolTip.Tip="{Binding [CameraPage.Tooltip.Listen], Source={x:Static svc:Localizer.Instance}}">
+                          <Panel>
+                            <Path Classes="lucide" Data="{StaticResource IconVolume}"
+                                  Stroke="{StaticResource AccentBrush}" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                  IsVisible="{Binding IsListening}" />
+                            <Path Classes="lucide" Data="{StaticResource IconVolumeMuted}"
+                                  Stroke="White" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                  IsVisible="{Binding !IsListening}" />
+                          </Panel>
+                        </Button>
+                        <Button IsVisible="{Binding IsListening}"
+                                Classes="volume-pct tile-volume"
+                                Classes.boosted="{Binding IsVolumeBoosted}"
+                                Background="#A0000000" CornerRadius="14"
+                                Height="28" Padding="7,0"
+                                Content="{Binding VolumeText}"
+                                VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding [CameraPage.Tooltip.Volume], Source={x:Static svc:Localizer.Instance}}">
+                          <Button.Flyout>
+                            <Flyout Placement="TopEdgeAlignedLeft">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="2">
+                                <Slider Width="120" Minimum="0" Maximum="2"
+                                        SmallChange="0.05" LargeChange="0.1"
+                                        Value="{Binding Volume}"
+                                        Classes.volume-boosted="{Binding IsVolumeBoosted}"
+                                        VerticalAlignment="Center"
+                                        ToolTip.Tip="{Binding [CameraPage.Tooltip.Volume], Source={x:Static svc:Localizer.Instance}}" />
+                                <Button Classes="volume-pct"
+                                        Classes.boosted="{Binding IsVolumeBoosted}"
+                                        Command="{Binding ResetVolumeCommand}"
+                                        Content="{Binding VolumeText}"
+                                        VerticalAlignment="Center"
+                                        ToolTip.Tip="{Binding [CameraPage.Tooltip.VolumeReset], Source={x:Static svc:Localizer.Instance}}" />
+                              </StackPanel>
+                            </Flyout>
+                          </Button.Flyout>
+                        </Button>
+                      </StackPanel>
 
                       <!-- Brief "captured" flash. -->
                       <Border IsVisible="{Binding SnapshotFlash}" Background="#50FFFFFF"

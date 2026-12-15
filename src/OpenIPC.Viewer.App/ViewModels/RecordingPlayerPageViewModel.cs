@@ -95,6 +95,7 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         _share = share;
         _nvr = nvr;
         _logger = logger;
+        _volume = _userSettings.GetCameraVolume(_recording.CameraId);
 
         // Timeline starts as the single recording's span; refined once the exact
         // duration is probed. Times are UTC (the control formats to local).
@@ -335,15 +336,18 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
             VideoSession = session;
             if (CanListen)
             {
-                // Same persisted mute/volume as the live page; the player takes
+                // Per-camera persisted volume + shared mute; the player takes
                 // over as the one audio source while it's open.
+                _volume = _userSettings.GetCameraVolume(_recording.CameraId);
                 _audio.Muted = _userSettings.Current.AudioMuted;
-                _audio.Volume = (float)_userSettings.Current.AudioVolume;
                 _audio.Changed += OnAudioChanged;
                 session.SetAudioEnabled(true);
                 _audio.Detach();
-                _audio.Attach(session, _recording.CameraId);
+                _audio.Attach(session, _recording.CameraId, (float)_volume);
                 _audioAttached = true;
+                OnPropertyChanged(nameof(Volume));
+                OnPropertyChanged(nameof(VolumeText));
+                OnPropertyChanged(nameof(IsVolumeBoosted));
             }
             await session.StartAsync(ct).ConfigureAwait(true);
             if (StartAt is { } start && start > TimeSpan.FromSeconds(1))
@@ -402,25 +406,38 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
 
     // ── Sound ─────────────────────────────────────────────────────────────
 
+    private double _volume = 1.0;
+
     public bool IsMuted
     {
         get => _audio.Muted;
         set
         {
             if (_audio.Muted == value) return;
-            _audio.Muted = value; // raises Changed → OnAudioChanged re-raises + persists
+            _audio.Muted = value;
+            _ = _userSettings.UpdateAsync(cur => cur.AudioMuted == value ? cur : cur with { AudioMuted = value });
         }
     }
 
     public double Volume
     {
-        get => _audio.Volume;
+        get => _volume;
         set
         {
-            if (Math.Abs(_audio.Volume - value) < 0.0001) return;
-            _audio.Volume = (float)value;
+            var clamped = Math.Clamp(value, 0.0, AudioMonitor.MaxVolume);
+            if (Math.Abs(_volume - clamped) < 0.0001) return;
+            _volume = clamped;
+            OnPropertyChanged(nameof(Volume));
+            OnPropertyChanged(nameof(VolumeText));
+            OnPropertyChanged(nameof(IsVolumeBoosted));
+            if (_audio.AttachedCamera == _recording.CameraId)
+                _audio.Volume = (float)clamped;
+            _userSettings.SetCameraVolume(_recording.CameraId, clamped);
         }
     }
+
+    public string VolumeText => $"{(int)Math.Round(_volume * 100)}%";
+    public bool IsVolumeBoosted => _volume > 1.005;
 
     [RelayCommand]
     public void ToggleMute()
@@ -428,17 +445,22 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         if (CanListen) IsMuted = !IsMuted;
     }
 
+    [RelayCommand]
+    private void ResetVolume() => Volume = 1.0;
+
     private void OnAudioChanged(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (_audio.AttachedCamera == _recording.CameraId && Math.Abs(_volume - _audio.Volume) >= 0.0001)
+            {
+                _volume = _audio.Volume;
+                OnPropertyChanged(nameof(Volume));
+                OnPropertyChanged(nameof(VolumeText));
+                OnPropertyChanged(nameof(IsVolumeBoosted));
+            }
             OnPropertyChanged(nameof(IsMuted));
-            OnPropertyChanged(nameof(Volume));
         });
-        var cur = _userSettings.Current;
-        if (cur.AudioMuted == _audio.Muted && Math.Abs(cur.AudioVolume - _audio.Volume) < 0.0001)
-            return;
-        _ = _userSettings.UpdateAsync(cur with { AudioMuted = _audio.Muted, AudioVolume = _audio.Volume });
     }
 
     [RelayCommand]

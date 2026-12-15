@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using OpenIPC.Viewer.Core.Entities;
 using OpenIPC.Viewer.Core.Platform;
 using OpenIPC.Viewer.Core.Settings;
+using OpenIPC.Viewer.Core.Video;
 
 namespace OpenIPC.Viewer.App.Services;
 
@@ -55,8 +59,63 @@ public sealed class UserSettingsService : IUserSettingsAccessor
     private readonly string _path;
     private readonly ILogger<UserSettingsService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ConcurrentDictionary<CameraId, double> _pendingCameraVolumes = new();
+    private readonly object _volumeFlushLock = new();
+    private CancellationTokenSource? _volumeFlushCts;
+    private static readonly TimeSpan VolumeFlushDelay = TimeSpan.FromMilliseconds(250);
 
     public UserSettings Current { get; private set; } = UserSettings.Default;
+
+    public double GetCameraVolume(CameraId cameraId) =>
+        _pendingCameraVolumes.TryGetValue(cameraId, out var pending)
+            ? pending
+            : Current.GetCameraVolume(cameraId);
+
+    public void SetCameraVolume(CameraId cameraId, double volume)
+    {
+        var clamped = Math.Clamp(volume, 0.0, AudioMonitor.MaxVolume);
+        _pendingCameraVolumes[cameraId] = clamped;
+
+        CancellationTokenSource cts;
+        lock (_volumeFlushLock)
+        {
+            _volumeFlushCts?.Cancel();
+            _volumeFlushCts?.Dispose();
+            _volumeFlushCts = cts = new CancellationTokenSource();
+        }
+        _ = FlushCameraVolumesAfterDelayAsync(cts.Token);
+    }
+
+    private async Task FlushCameraVolumesAfterDelayAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(VolumeFlushDelay, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || _pendingCameraVolumes.IsEmpty) return;
+            await UpdateAsync(s => s, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to flush per-camera audio volumes");
+        }
+    }
+
+    private (UserSettings Merged, List<KeyValuePair<CameraId, double>> Snapshot) MergePendingCameraVolumes(UserSettings settings)
+    {
+        if (_pendingCameraVolumes.IsEmpty) return (settings, new List<KeyValuePair<CameraId, double>>());
+        var snapshot = new List<KeyValuePair<CameraId, double>>(_pendingCameraVolumes);
+        var next = settings;
+        foreach (var (cameraId, vol) in snapshot)
+            next = next.WithCameraVolume(cameraId, vol);
+        return (next, snapshot);
+    }
+
+    private void ClearFlushedCameraVolumes(List<KeyValuePair<CameraId, double>> flushed)
+    {
+        foreach (var entry in flushed)
+            _pendingCameraVolumes.TryRemove(entry);
+    }
 
     public event EventHandler? Changed;
 
@@ -83,8 +142,10 @@ public sealed class UserSettingsService : IUserSettingsAccessor
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Current = next;
+            var (merged, flushed) = MergePendingCameraVolumes(next);
+            Current = merged;
             await SaveAsync(ct).ConfigureAwait(false);
+            ClearFlushedCameraVolumes(flushed);
         }
         finally
         {
@@ -101,8 +162,10 @@ public sealed class UserSettingsService : IUserSettingsAccessor
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Current = mutate(Current);
+            var (merged, flushed) = MergePendingCameraVolumes(mutate(Current));
+            Current = merged;
             await SaveAsync(ct).ConfigureAwait(false);
+            ClearFlushedCameraVolumes(flushed);
         }
         finally
         {

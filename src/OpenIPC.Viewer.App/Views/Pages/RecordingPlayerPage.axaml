@@ -521,11 +521,20 @@
                       IsVisible="{Binding IsMuted}" />
               </Panel>
             </Button>
-            <Slider Width="90" Minimum="0" Maximum="1"
+            <Slider Width="110" Minimum="0" Maximum="2"
+                    SmallChange="0.05" LargeChange="0.1"
                     Value="{Binding Volume}"
                     IsEnabled="{Binding !IsMuted}"
+                    Classes.volume-boosted="{Binding IsVolumeBoosted}"
                     VerticalAlignment="Center"
                     ToolTip.Tip="{Binding [CameraPage.Tooltip.Volume], Source={x:Static svc:Localizer.Instance}}" />
+            <Button Classes="volume-pct"
+                    Classes.boosted="{Binding IsVolumeBoosted}"
+                    Command="{Binding ResetVolumeCommand}"
+                    IsEnabled="{Binding !IsMuted}"
+                    Content="{Binding VolumeText}"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="{Binding [CameraPage.Tooltip.VolumeReset], Source={x:Static svc:Localizer.Instance}}" />
           </StackPanel>
 
           <Border Classes="segmented" VerticalAlignment="Center" ToolTip.Tip="{Binding [Player.Speed], Source={x:Static svc:Localizer.Instance}}">

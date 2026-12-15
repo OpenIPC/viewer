@@ -193,4 +193,46 @@
     <Setter Property="Background" Value="#4DFFFFFF" />
   </Style>
 
+  <!-- Volume percentage readout button (click resets to 100%). Turns amber
+       above 100% (VLC-style boost cue). -->
+  <Style Selector="Button.volume-pct">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,2" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="40" />
+    <Setter Property="HorizontalContentAlignment" Value="Right" />
+    <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+    <Setter Property="FontSize" Value="{StaticResource FontSizeSm}" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.volume-pct.tile-volume">
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="MinWidth" Value="34" />
+    <Setter Property="Padding" Value="3,1" />
+  </Style>
+  <Style Selector="Button.volume-pct.boosted">
+    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.volume-pct:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource Bg3Brush}" />
+  </Style>
+  <Style Selector="Button.volume-pct.tile-volume:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#33FFFFFF" />
+  </Style>
+  <Style Selector="Slider.volume-boosted">
+    <Style.Resources>
+      <SolidColorBrush x:Key="SliderTrackValueFill" Color="{StaticResource Warning}" />
+      <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="{StaticResource Warning}" />
+      <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="{StaticResource Warning}" />
+      <SolidColorBrush x:Key="SliderThumbBackground" Color="{StaticResource Warning}" />
+      <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="{StaticResource Warning}" />
+      <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="{StaticResource Warning}" />
+    </Style.Resources>
+  </Style>
+
 </Styles>
