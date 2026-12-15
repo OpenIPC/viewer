@@ -144,10 +144,10 @@ last_handshake_time_sec=1700000420
 
 func TestServeHelperPingAndInvalidHandle(t *testing.T) {
 	in := strings.Join([]string{
-		`{"op":"ping"}`,
-		`{"op":"forward_tcp","handle":9999,"target_ip":"10.80.1.2","target_port":554}`,
-		`{"op":"peer_handshake","handle":9999,"peer_pub_key":"aaaa"}`,
-		`{"op":"quit"}`,
+		`{"id":1,"op":"ping"}`,
+		`{"id":2,"op":"forward_tcp","handle":9999,"target_ip":"10.80.1.2","target_port":554}`,
+		`{"id":3,"op":"peer_handshake","handle":9999,"peer_pub_key":"aaaa"}`,
+		`{"id":4,"op":"quit"}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -159,22 +159,22 @@ func TestServeHelperPingAndInvalidHandle(t *testing.T) {
 	}
 
 	var ping helperResponse
-	if err := json.Unmarshal([]byte(lines[0]), &ping); err != nil || !ping.Ok || ping.Code != 1 {
+	if err := json.Unmarshal([]byte(lines[0]), &ping); err != nil || ping.ID != 1 || !ping.Ok || ping.Code != 1 {
 		t.Fatalf("unexpected ping response: %q (err=%v)", lines[0], err)
 	}
 
 	var fwd helperResponse
-	if err := json.Unmarshal([]byte(lines[1]), &fwd); err != nil || !fwd.Ok || fwd.Code != -2 {
+	if err := json.Unmarshal([]byte(lines[1]), &fwd); err != nil || fwd.ID != 2 || !fwd.Ok || fwd.Code != -2 {
 		t.Fatalf("unexpected forward_tcp response: %q (err=%v)", lines[1], err)
 	}
 
 	var hs helperResponse
-	if err := json.Unmarshal([]byte(lines[2]), &hs); err != nil || !hs.Ok || hs.Code != -2 {
+	if err := json.Unmarshal([]byte(lines[2]), &hs); err != nil || hs.ID != 3 || !hs.Ok || hs.Code != -2 {
 		t.Fatalf("unexpected peer_handshake response: %q (err=%v)", lines[2], err)
 	}
 
 	var quit helperResponse
-	if err := json.Unmarshal([]byte(lines[3]), &quit); err != nil || !quit.Ok || quit.Code != 0 {
+	if err := json.Unmarshal([]byte(lines[3]), &quit); err != nil || quit.ID != 4 || !quit.Ok || quit.Code != 0 {
 		t.Fatalf("unexpected quit response: %q (err=%v)", lines[3], err)
 	}
 }

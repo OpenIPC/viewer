@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"sync"
 )
 
 type helperRequest struct {
+	ID         int64  `json:"id,omitempty"`
 	Op         string `json:"op"`
 	Handle     int    `json:"handle,omitempty"`
 	UapiConfig string `json:"uapi_config,omitempty"`
@@ -19,21 +21,41 @@ type helperRequest struct {
 }
 
 type helperResponse struct {
+	ID      int64 `json:"id,omitempty"`
 	Ok      bool  `json:"ok"`
 	Code    int64 `json:"code"`
 	RxBytes int64 `json:"rx_bytes,omitempty"`
 }
 
+const maxConcurrentProbes = 16
+
 // serveHelper handles line-delimited JSON-RPC requests over stdin/stdout so the Linux desktop
 // host can run wireguard-go out-of-process without loading the Go runtime into CoreCLR.
-// When r reaches EOF (including if the parent exits abruptly), all tunnels are closed cleanly.
+// probe_tcp requests run concurrently (bounded) with request-ID correlation so a slow camera
+// never stalls unrelated probes or tunnel mutations. When r reaches EOF (including if the
+// parent exits abruptly), all tunnels are closed cleanly.
 func serveHelper(r io.Reader, w io.Writer) {
-	defer closeAllTunnels()
+	var (
+		writeMu  sync.Mutex
+		probeWG  sync.WaitGroup
+		probeSem = make(chan struct{}, maxConcurrentProbes)
+	)
+
+	defer func() {
+		closeAllTunnels()
+		probeWG.Wait()
+	}()
 
 	scanner := bufio.NewScanner(r)
 	// Allow large UAPI configurations with many peers.
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	enc := json.NewEncoder(w)
+
+	writeResp := func(resp helperResponse) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return enc.Encode(resp)
+	}
 
 	for scanner.Scan() {
 		line := scanner.Bytes()
@@ -43,38 +65,59 @@ func serveHelper(r io.Reader, w io.Writer) {
 
 		var req helperRequest
 		if err := json.Unmarshal(line, &req); err != nil {
-			_ = enc.Encode(helperResponse{Ok: false, Code: -1})
+			_ = writeResp(helperResponse{Ok: false, Code: -1})
 			continue
 		}
 
-		var resp helperResponse
 		switch req.Op {
 		case "ping":
-			resp = helperResponse{Ok: true, Code: 1}
+			if err := writeResp(helperResponse{ID: req.ID, Ok: true, Code: 1}); err != nil {
+				return
+			}
 		case "open":
-			resp = helperResponse{Ok: true, Code: int64(openTunnel(req.UapiConfig, req.LocalIP, req.Mtu))}
+			code := int64(openTunnel(req.UapiConfig, req.LocalIP, req.Mtu))
+			if err := writeResp(helperResponse{ID: req.ID, Ok: true, Code: code}); err != nil {
+				return
+			}
 		case "forward_tcp":
-			resp = helperResponse{Ok: true, Code: int64(forwardTCP(req.Handle, req.TargetIP, req.TargetPort))}
+			code := int64(forwardTCP(req.Handle, req.TargetIP, req.TargetPort))
+			if err := writeResp(helperResponse{ID: req.ID, Ok: true, Code: code}); err != nil {
+				return
+			}
 		case "probe_tcp":
-			resp = helperResponse{Ok: true, Code: int64(probeTCP(req.Handle, req.TargetIP, req.TargetPort, req.TimeoutMs))}
+			reqCopy := req
+			probeWG.Add(1)
+			go func() {
+				defer probeWG.Done()
+				probeSem <- struct{}{}
+				defer func() { <-probeSem }()
+				code := int64(probeTCP(reqCopy.Handle, reqCopy.TargetIP, reqCopy.TargetPort, reqCopy.TimeoutMs))
+				_ = writeResp(helperResponse{ID: reqCopy.ID, Ok: true, Code: code})
+			}()
 		case "ipc_set":
-			resp = helperResponse{Ok: true, Code: int64(ipcSet(req.Handle, req.UapiConfig))}
+			code := int64(ipcSet(req.Handle, req.UapiConfig))
+			if err := writeResp(helperResponse{ID: req.ID, Ok: true, Code: code}); err != nil {
+				return
+			}
 		case "peer_handshake":
 			sec, rx := peerHandshake(req.Handle, req.PeerPubKey)
-			resp = helperResponse{Ok: true, Code: sec, RxBytes: rx}
+			if err := writeResp(helperResponse{ID: req.ID, Ok: true, Code: sec, RxBytes: rx}); err != nil {
+				return
+			}
 		case "close":
 			closeTunnel(req.Handle)
-			resp = helperResponse{Ok: true, Code: 0}
+			if err := writeResp(helperResponse{ID: req.ID, Ok: true, Code: 0}); err != nil {
+				return
+			}
 		case "quit":
 			closeAllTunnels()
-			_ = enc.Encode(helperResponse{Ok: true, Code: 0})
+			probeWG.Wait()
+			_ = writeResp(helperResponse{ID: req.ID, Ok: true, Code: 0})
 			return
 		default:
-			resp = helperResponse{Ok: false, Code: -99}
-		}
-
-		if err := enc.Encode(resp); err != nil {
-			return
+			if err := writeResp(helperResponse{ID: req.ID, Ok: false, Code: -99}); err != nil {
+				return
+			}
 		}
 	}
 }
