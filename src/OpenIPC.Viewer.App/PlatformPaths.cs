@@ -9,7 +9,20 @@ namespace OpenIPC.Viewer.App;
 public static class PlatformPaths
 {
     private const string AppFolderName = "OpenIPC.Viewer";
+    private const string WindowsVendorFolderName = "OpenIPC";
+    private const string WindowsAppFolderName = "Viewer";
     private const string XdgFolderName = "openipc-viewer";
+
+    public static string GetWindowsAppDataPath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            WindowsVendorFolderName,
+            WindowsAppFolderName);
+
+    public static string GetLegacyWindowsAppDataPath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppFolderName);
 
     public static DirectoryInfo ResolveAppData()
     {
@@ -33,8 +46,7 @@ public static class PlatformPaths
         return dir;
     }
 
-    private static string WindowsAppData() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolderName);
+    private static string WindowsAppData() => GetWindowsAppDataPath();
 
     private static string MacOsAppData()
     {
