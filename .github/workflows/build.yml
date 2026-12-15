@@ -364,28 +364,36 @@ jobs:
       # tag: major*1000000 + minor*10000 + patch*100 + rev, where rev is the
       # rc/beta number (no number → 1) and 99 for a final release — so a final
       # always outranks its own rcs and the next patch's rc01 outranks the
-      # final. Non-tag builds fall back to 1 / 0.1.0-beta.
+      # final. Untagged runs use the csproj defaults (currently 30001 / 0.3.1)
+      # so CI APKs never drop below previously shipped untagged arm64 builds.
       # Must run before the Release build step: that build populates the
       # android-arm64 obj/ directory, and MSBuild's incremental manifest target
       # skips regenerating AndroidManifest.xml on publish if it already exists
-      # with stale csproj defaults (30001 / 0.3.1).
-      - name: Compute APK version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      # with different version metadata.
+      - name: Resolve APK version
         run: |
-          VER="${GITHUB_REF_NAME#v}"            # v0.1.7-rc2 -> 0.1.7-rc2
-          BASE="${VER%%-*}"                     # 0.1.7
-          IFS=. read -r MAJOR MINOR PATCH <<< "$BASE"
-          case "$VER" in
-            *-*) REV=$(echo "${VER#*-}" | grep -o '[0-9]*$'); REV=${REV:-1} ;;
-            *)   REV=99 ;;
-          esac
-          CODE=$((MAJOR*1000000 + MINOR*10000 + PATCH*100 + REV))
-          echo "Tag $GITHUB_REF_NAME -> versionName=$VER versionCode=$CODE"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"            # v0.1.7-rc2 -> 0.1.7-rc2
+            BASE="${VER%%-*}"                     # 0.1.7
+            IFS=. read -r MAJOR MINOR PATCH <<< "$BASE"
+            case "$VER" in
+              *-*) REV=$(echo "${VER#*-}" | grep -o '[0-9]*$'); REV=${REV:-1} ;;
+              *)   REV=99 ;;
+            esac
+            CODE=$((MAJOR*1000000 + MINOR*10000 + PATCH*100 + REV))
+            echo "Tag $GITHUB_REF_NAME -> versionName=$VER versionCode=$CODE"
+          else
+            CSPROJ=src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj
+            CODE=$(sed -n 's/.*<ApplicationVersion>\([^<]*\)<\/ApplicationVersion>.*/\1/p' "$CSPROJ" | head -n 1)
+            VER=$(sed -n 's/.*<ApplicationDisplayVersion>\([^<]*\)<\/ApplicationDisplayVersion>.*/\1/p' "$CSPROJ" | head -n 1)
+            [ -n "$CODE" ] && [ -n "$VER" ] || { echo "::error::Failed to read ApplicationVersion/ApplicationDisplayVersion from $CSPROJ"; exit 1; }
+            echo "Untagged build -> csproj defaults versionName=$VER versionCode=$CODE"
+          fi
           echo "APP_DISPLAY_VERSION=$VER" >> "$GITHUB_ENV"
           echo "APP_VERSION=$CODE" >> "$GITHUB_ENV"
 
       - name: Build (Release, warnings as errors)
-        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true -p:ApplicationVersion="${APP_VERSION:-1}" -p:ApplicationDisplayVersion="${APP_DISPLAY_VERSION:-0.1.0-beta}"
+        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION"
 
       # Stable release signing (when the keystore secrets are set). Without a
       # constant key every CI run signs with a freshly generated debug key, so
@@ -412,15 +420,15 @@ jobs:
       # and fail on the unpublished Microsoft.NETCore.App.Runtime.linux-bionic-arm.
       # The Restore step above already restored every RID the csproj declares.
       - name: Publish APK (android-arm64)
-        run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -o publish/android-arm64 -p:ApplicationVersion="${APP_VERSION:-1}" -p:ApplicationDisplayVersion="${APP_DISPLAY_VERSION:-0.1.0-beta}" $SIGN_ARGS
+        run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -o publish/android-arm64 -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION" $SIGN_ARGS
 
       # 32-bit ARM: Android 8.1 head units and other old hardware. An APK with no
       # matching lib/<abi> is refused by the package installer outright.
       - name: Publish APK (android-arm)
-        run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm -p:RuntimeIdentifiers=android-arm -o publish/android-arm -p:ApplicationVersion="${APP_VERSION:-1}" -p:ApplicationDisplayVersion="${APP_DISPLAY_VERSION:-0.1.0-beta}" $SIGN_ARGS
+        run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm -p:RuntimeIdentifiers=android-arm -o publish/android-arm -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION" $SIGN_ARGS
 
       - name: Publish APK (android-x64)
-        run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-x64 -p:RuntimeIdentifiers=android-x64 -o publish/android-x64 -p:ApplicationVersion="${APP_VERSION:-1}" -p:ApplicationDisplayVersion="${APP_DISPLAY_VERSION:-0.1.0-beta}" $SIGN_ARGS
+        run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-x64 -p:RuntimeIdentifiers=android-x64 -o publish/android-x64 -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION" $SIGN_ARGS
 
       # Hard gate against shipping a corrupt APK. Both v0.3.4 and v0.3.6 went out
       # with a bad CRC-32 on lib/<abi>/libassembly-store.so (a floating-toolchain
@@ -437,8 +445,8 @@ jobs:
           arm=$(ls publish/android-arm/*-Signed.apk)
           x64=$(ls publish/android-x64/*-Signed.apk)
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
-          expected_code="${APP_VERSION:-1}"
-          expected_name="${APP_DISPLAY_VERSION:-0.1.0-beta}"
+          expected_code="$APP_VERSION"
+          expected_name="$APP_DISPLAY_VERSION"
           check() {
             echo "Integrity check: $1 (expect ABI=$2 versionCode=$expected_code versionName=$expected_name)"
             unzip -t "$1" > /dev/null
