@@ -183,19 +183,31 @@ public sealed partial class GridPageViewModel : ViewModelBase,
 
         _stillsMode = _userSettings.Current.GridStillsMode;
         _stillsIntervalSeconds = _userSettings.Current.GridStillsIntervalSeconds;
+        var lastGridSettings = (
+            _userSettings.Current.MaxConcurrentGridSessions,
+            _userSettings.Current.AutoSdHd,
+            _userSettings.Current.GridStillsMode,
+            _userSettings.Current.GridStillsIntervalSeconds);
 
         WeakReferenceMessenger.Default.Register<WindowMinimizedMessage>(this);
         WeakReferenceMessenger.Default.Register<WindowRestoredMessage>(this);
         WeakReferenceMessenger.Default.Register<CloseTileMessage>(this);
         WeakReferenceMessenger.Default.Register<ConfigImportedMessage>(this);
 
-        // Re-render when the user changes the max-sessions cap so currently-
-        // dropped cameras come back (or excess ones go away) without a relaunch.
+        // Re-render only when grid-relevant settings change (e.g. session cap,
+        // Auto SD/HD, or stills mode). Unrelated saves like per-camera audio
+        // volume must not clear/repopulate Slots mid-interaction.
         _userSettings.Changed += async (_, _) =>
         {
             Avalonia.Threading.Dispatcher.UIThread.Post(() => OnPropertyChanged(nameof(KeepScreenAwake)));
-            // Our own active-layout / keep-awake persistence raises Changed too —
-            // skip the refresh then (no tile rebuild needed).
+            var cur = _userSettings.Current;
+            var nextGridSettings = (
+                cur.MaxConcurrentGridSessions,
+                cur.AutoSdHd,
+                cur.GridStillsMode,
+                cur.GridStillsIntervalSeconds);
+            if (nextGridSettings == lastGridSettings) return;
+            lastGridSettings = nextGridSettings;
             if (_suppressSettingsRefresh) return;
             try { await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => RefreshTilesAsync(CancellationToken.None)); }
             catch (OperationCanceledException) { /* UI dispatcher shutting down */ }
@@ -452,7 +464,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     private async Task PersistActiveLayoutAsync(int id)
     {
         _suppressSettingsRefresh = true;
-        try { await _userSettings.UpdateAsync(_userSettings.Current with { ActiveLayoutId = id }).ConfigureAwait(true); }
+        try { await _userSettings.UpdateAsync(s => s with { ActiveLayoutId = id }).ConfigureAwait(true); }
         catch (Exception ex) { _logger.LogWarning(ex, "Persisting active layout failed"); }
         finally { _suppressSettingsRefresh = false; }
     }
@@ -599,10 +611,12 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         _suppressSettingsRefresh = true;
         try
         {
-            await _userSettings.UpdateAsync(_userSettings.Current with
+            var stillsMode = StillsMode;
+            var stillsInterval = StillsIntervalSeconds;
+            await _userSettings.UpdateAsync(s => s with
             {
-                GridStillsMode = StillsMode,
-                GridStillsIntervalSeconds = StillsIntervalSeconds,
+                GridStillsMode = stillsMode,
+                GridStillsIntervalSeconds = stillsInterval,
             }).ConfigureAwait(true);
         }
         catch (Exception ex) { _logger.LogWarning(ex, "Persisting stills settings failed"); }

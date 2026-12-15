@@ -95,7 +95,7 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
         _share = share;
         _nvr = nvr;
         _logger = logger;
-        _volume = _userSettings.Current.GetCameraVolume(_recording.CameraId);
+        _volume = _userSettings.GetCameraVolume(_recording.CameraId);
 
         // Timeline starts as the single recording's span; refined once the exact
         // duration is probed. Times are UTC (the control formats to local).
@@ -338,13 +338,12 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
             {
                 // Per-camera persisted volume + shared mute; the player takes
                 // over as the one audio source while it's open.
-                _volume = _userSettings.Current.GetCameraVolume(_recording.CameraId);
+                _volume = _userSettings.GetCameraVolume(_recording.CameraId);
                 _audio.Muted = _userSettings.Current.AudioMuted;
-                _audio.Volume = (float)_volume;
                 _audio.Changed += OnAudioChanged;
                 session.SetAudioEnabled(true);
                 _audio.Detach();
-                _audio.Attach(session, _recording.CameraId);
+                _audio.Attach(session, _recording.CameraId, (float)_volume);
                 _audioAttached = true;
                 OnPropertyChanged(nameof(Volume));
                 OnPropertyChanged(nameof(VolumeText));
@@ -431,9 +430,9 @@ public sealed partial class RecordingPlayerPageViewModel : ViewModelBase, IAsync
             OnPropertyChanged(nameof(Volume));
             OnPropertyChanged(nameof(VolumeText));
             OnPropertyChanged(nameof(IsVolumeBoosted));
-            if (_audio.AttachedCamera == _recording.CameraId || _audio.AttachedCamera is null)
+            if (_audio.AttachedCamera == _recording.CameraId)
                 _audio.Volume = (float)clamped;
-            _ = _userSettings.UpdateAsync(cur => cur.WithCameraVolume(_recording.CameraId, clamped));
+            _userSettings.SetCameraVolume(_recording.CameraId, clamped);
         }
     }
 

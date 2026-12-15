@@ -97,6 +97,31 @@ public class AudioMonitorTests
     }
 
     [Fact]
+    public void AttachWithVolume_AppliesGainAtomicallyWithoutAffectingOutgoingSource()
+    {
+        var output = new FakeOutput();
+        using var m = new AudioMonitor(output) { Muted = false };
+        var first = new FakeSession();
+        var second = new FakeSession();
+
+        m.Attach(first, first.Id, volume: 0.5f);
+        first.Push(Frame(BitConverter.GetBytes((short)1000)));
+        Assert.Equal((short)500, BitConverter.ToInt16(output.Writes[^1], 0));
+
+        // Attaching second with 1.5x detaches first and installs 1.5x atomically.
+        m.Attach(second, second.Id, volume: 1.5f);
+        Assert.Equal(1.5f, m.Volume);
+
+        output.Writes.Clear();
+        first.Push(Frame(BitConverter.GetBytes((short)1000)));
+        Assert.Empty(output.Writes);
+
+        second.Push(Frame(BitConverter.GetBytes((short)1000)));
+        var written = Assert.Single(output.Writes);
+        Assert.Equal((short)1500, BitConverter.ToInt16(written, 0));
+    }
+
+    [Fact]
     public void OneSourcePolicy_AttachingSecondSilencesFirst()
     {
         var output = new FakeOutput();

@@ -269,7 +269,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
             OnPropertyChanged(nameof(IsVolumeBoosted));
             if (_audio.AttachedCamera == Camera.Id)
                 _audio.Volume = (float)clamped;
-            _ = _userSettings.UpdateAsync(cur => cur.WithCameraVolume(Camera.Id, clamped));
+            _userSettings.SetCameraVolume(Camera.Id, clamped);
         }
     }
 
@@ -291,11 +291,10 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         }
         else
         {
-            _volume = _userSettings.Current.GetCameraVolume(Camera.Id);
-            _audio.Volume = (float)_volume;
+            _volume = _userSettings.GetCameraVolume(Camera.Id);
             Session.SetAudioEnabled(true);
-            _audio.Attach(Session, Camera.Id); // silences the previously-listening tile
-            _audio.Muted = false;              // listening from a tile implies "play it"
+            _audio.Attach(Session, Camera.Id, (float)_volume); // silences the previously-listening tile
+            _audio.Muted = false;                              // listening from a tile implies "play it"
             _listening = true;
             OnPropertyChanged(nameof(Volume));
             OnPropertyChanged(nameof(VolumeText));
@@ -359,7 +358,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _stillsIntervalSeconds = stillsIntervalSeconds;
         _nvrEvents = nvrEvents;
         _logger = logger;
-        _volume = _userSettings.Current.GetCameraVolume(camera.Id);
+        _volume = _userSettings.GetCameraVolume(camera.Id);
 
         _coordinator.Invalidated += OnCoordinatorInvalidated;
         _audio.Changed += OnAudioChanged;
@@ -609,9 +608,8 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
             // quality swap / reconnect (the monitor still points at our camera).
             if (_audio.AttachedCamera == Camera.Id)
             {
-                _audio.Volume = (float)_volume;
                 session.SetAudioEnabled(true);
-                _audio.Attach(session, Camera.Id);
+                _audio.Attach(session, Camera.Id, (float)_volume);
                 _listening = true;
             }
 

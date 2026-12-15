@@ -480,10 +480,13 @@
                               Stroke="White" Width="16" VerticalAlignment="Center" HorizontalAlignment="Center" />
                       </Button>
 
-                      <!-- Listen toggle + per-camera volume pill (Phase 17): makes this
-                           tile the single audio source and lets the user adjust 0..200% gain. -->
+                      <!-- Listen toggle + compact volume flyout trigger (Phase 17):
+                           makes this tile the single audio source; the compact %
+                           pill fits even in dense 8-column grids and opens a
+                           flyout with the 0..200% slider without clipping or
+                           overlapping the bottom-right stats badge. -->
                       <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                                  Margin="44,8,8,8" Orientation="Horizontal" Spacing="6"
+                                  Margin="44,8,8,8" Orientation="Horizontal" Spacing="4"
                                   IsVisible="{Binding AudioAvailable}">
                         <Button Command="{Binding ToggleListenCommand}"
                                 Background="#80000000" CornerRadius="14"
@@ -498,25 +501,33 @@
                                   IsVisible="{Binding !IsListening}" />
                           </Panel>
                         </Button>
-                        <Border IsVisible="{Binding IsListening}"
+                        <Button IsVisible="{Binding IsListening}"
+                                Classes="volume-pct tile-volume"
+                                Classes.boosted="{Binding IsVolumeBoosted}"
                                 Background="#A0000000" CornerRadius="14"
-                                Padding="8,0,6,0" Height="28"
-                                VerticalAlignment="Center">
-                          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Slider Width="76" Minimum="0" Maximum="2"
-                                    SmallChange="0.05" LargeChange="0.1"
-                                    Value="{Binding Volume}"
-                                    Classes.volume-boosted="{Binding IsVolumeBoosted}"
-                                    VerticalAlignment="Center"
-                                    ToolTip.Tip="{Binding [CameraPage.Tooltip.Volume], Source={x:Static svc:Localizer.Instance}}" />
-                            <Button Classes="volume-pct tile-volume"
-                                    Classes.boosted="{Binding IsVolumeBoosted}"
-                                    Command="{Binding ResetVolumeCommand}"
-                                    Content="{Binding VolumeText}"
-                                    VerticalAlignment="Center"
-                                    ToolTip.Tip="{Binding [CameraPage.Tooltip.VolumeReset], Source={x:Static svc:Localizer.Instance}}" />
-                          </StackPanel>
-                        </Border>
+                                Height="28" Padding="7,0"
+                                Content="{Binding VolumeText}"
+                                VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding [CameraPage.Tooltip.Volume], Source={x:Static svc:Localizer.Instance}}">
+                          <Button.Flyout>
+                            <Flyout Placement="TopEdgeAlignedLeft">
+                              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="2">
+                                <Slider Width="120" Minimum="0" Maximum="2"
+                                        SmallChange="0.05" LargeChange="0.1"
+                                        Value="{Binding Volume}"
+                                        Classes.volume-boosted="{Binding IsVolumeBoosted}"
+                                        VerticalAlignment="Center"
+                                        ToolTip.Tip="{Binding [CameraPage.Tooltip.Volume], Source={x:Static svc:Localizer.Instance}}" />
+                                <Button Classes="volume-pct"
+                                        Classes.boosted="{Binding IsVolumeBoosted}"
+                                        Command="{Binding ResetVolumeCommand}"
+                                        Content="{Binding VolumeText}"
+                                        VerticalAlignment="Center"
+                                        ToolTip.Tip="{Binding [CameraPage.Tooltip.VolumeReset], Source={x:Static svc:Localizer.Instance}}" />
+                              </StackPanel>
+                            </Flyout>
+                          </Button.Flyout>
+                        </Button>
                       </StackPanel>
 
                       <!-- Brief "captured" flash. -->

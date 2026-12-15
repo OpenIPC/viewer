@@ -373,11 +373,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         if (_nvrEvents is not null && OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(_camera.OnvifProfileToken, out _))
             _nvrEvents.DetectionsUpdated += OnNvrDetectionsUpdated;
 
-        // Hydrate the shared monitor from this camera's persisted volume and the
-        // global mute state, and reflect any later changes back into the UI.
-        _volume = _userSettings.Current.GetCameraVolume(_camera.Id);
-        _audio.Muted = _userSettings.Current.AudioMuted;
-        _audio.Volume = (float)_volume;
+        // Keep volume hydration local until ActivateAsync attaches this camera
+        // to the shared AudioMonitor (avoids mutating an outgoing tile's gain).
+        _volume = _userSettings.GetCameraVolume(_camera.Id);
         _audio.Changed += OnAudioChanged;
 
         _talk.StateChanged += OnTalkChanged;
@@ -532,9 +530,9 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
             OnPropertyChanged(nameof(Volume));
             OnPropertyChanged(nameof(VolumeText));
             OnPropertyChanged(nameof(IsVolumeBoosted));
-            if (_audio.AttachedCamera == _camera.Id || _audio.AttachedCamera is null)
+            if (_audio.AttachedCamera == _camera.Id)
                 _audio.Volume = (float)clamped;
-            _ = _userSettings.UpdateAsync(cur => cur.WithCameraVolume(_camera.Id, clamped));
+            _userSettings.SetCameraVolume(_camera.Id, clamped);
         }
     }
 
@@ -1069,8 +1067,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
                 // only plays once unmuted; default is muted.
                 if (_audio.IsAvailable)
                 {
-                    _audio.Volume = (float)_volume;
-                    _audio.Attach(session, _camera.Id);
+                    _audio.Muted = _userSettings.Current.AudioMuted;
+                    _audio.Attach(session, _camera.Id, (float)_volume);
                 }
 
                 AttachAnalyticsFallback(session);
