@@ -20,8 +20,8 @@ go mod tidy
 # Windows x64
 CGO_ENABLED=1 GOOS=windows GOARCH=amd64 go build -buildmode=c-shared -o ../../runtimes/win-x64/native/streq_wg.dll .
 
-# Linux x64
-CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CGO_LDFLAGS="-Wl,-z,nodelete" go build -buildmode=c-shared -o ../../runtimes/linux-x64/native/libstreq_wg.so .
+# Linux x64 (out-of-process pure-Go helper binary; avoids Go/CoreCLR signal & TLS conflicts)
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ../../runtimes/linux-x64/native/streq-wg-helper .
 
 # macOS arm64
 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -buildmode=c-shared -o ../../runtimes/osx-arm64/native/libstreq_wg.dylib .

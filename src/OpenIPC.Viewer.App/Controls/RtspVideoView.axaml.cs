@@ -69,19 +69,26 @@ public sealed partial class RtspVideoView : UserControl
     // FfmpegVideoSession comment in EmitFrame).
     private void OnFrame(VideoFrame frame)
     {
-        Dispatcher.UIThread.Invoke(() =>
+        try
         {
-            EnsureBitmap(frame.Width, frame.Height);
-            if (_bitmap is null)
-                return;
-
-            using (var locked = _bitmap.Lock())
+            Dispatcher.UIThread.Invoke(() =>
             {
-                Marshal.Copy(frame.Bgra, 0, locked.Address, frame.Stride * frame.Height);
-            }
-            _image.InvalidateVisual();
-            FrameRendered?.Invoke(this, EventArgs.Empty);
-        });
+                EnsureBitmap(frame.Width, frame.Height);
+                if (_bitmap is null)
+                    return;
+
+                using (var locked = _bitmap.Lock())
+                {
+                    Marshal.Copy(frame.Bgra, 0, locked.Address, frame.Stride * frame.Height);
+                }
+                _image.InvalidateVisual();
+                FrameRendered?.Invoke(this, EventArgs.Empty);
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // UI dispatcher is shutting down while a decoder thread emits its final frame.
+        }
     }
 
     private void EnsureBitmap(int width, int height)

@@ -47,10 +47,10 @@ fi
 
 if [ "$target" = "all" ] || [ "$target" = "linux-x64" ]; then
     mkdir -p /out/linux-x64/native
-    CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CGO_LDFLAGS="-Wl,-z,nodelete" \
-        go build -buildmode=c-shared -o /out/linux-x64/native/libstreq_wg.so .
-    rm -f /out/linux-x64/native/libstreq_wg.h
-    echo "Built runtimes/linux-x64/native/libstreq_wg.so"
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+        go build -o /out/linux-x64/native/streq-wg-helper .
+    chmod +x /out/linux-x64/native/streq-wg-helper
+    echo "Built runtimes/linux-x64/native/streq-wg-helper"
 fi
 '@
 

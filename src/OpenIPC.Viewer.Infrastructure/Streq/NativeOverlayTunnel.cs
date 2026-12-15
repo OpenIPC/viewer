@@ -56,12 +56,23 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     public NativeOverlayTunnel(
         ILogger<NativeOverlayTunnel> logger,
         IOverlayNativePackageProbe? packageProbe = null)
-        : this(logger, ConfigureDefaultLibrary(packageProbe), DefaultProbeTimeoutMs)
+        : this(logger, ConfigureDefaultLibrary(logger, packageProbe), DefaultProbeTimeoutMs)
     {
     }
 
-    private static INativeOverlayLibrary ConfigureDefaultLibrary(IOverlayNativePackageProbe? packageProbe)
+    private static INativeOverlayLibrary ConfigureDefaultLibrary(
+        ILogger<NativeOverlayTunnel> logger,
+        IOverlayNativePackageProbe? packageProbe)
     {
+        // On Linux desktop, run wireguard-go out-of-process via streq-wg-helper instead of
+        // dlopen'ing a Go c-shared library into CoreCLR (avoids Go/CoreCLR signal-stack and
+        // glibc >= 2.40 TLS collisions in CoreCLR's GC thread-suspension handler).
+        if (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+        {
+            OutOfProcessOverlayLibrary.Instance.ConfigureLogger(logger);
+            return OutOfProcessOverlayLibrary.Instance;
+        }
+
         if (packageProbe is not null)
             PInvokeNativeOverlayLibrary.ConfigurePackageProbe(packageProbe.IsNativeLibraryPackaged);
         return PInvokeNativeOverlayLibrary.Instance;
@@ -100,8 +111,24 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
     public Task<NativeOverlayAvailability> ProbeNativeAvailabilityAsync(bool forceRetry, CancellationToken ct) =>
         _native.ProbeAvailabilityAsync(forceRetry, ct);
 
-    private void OnNativeAvailabilityChanged(object? sender, EventArgs e) =>
+    private void OnNativeAvailabilityChanged(object? sender, EventArgs e)
+    {
+        if (!_native.IsAvailable)
+        {
+            lock (_gate)
+            {
+                if (_handle > 0)
+                {
+                    _handle = 0;
+                    _listenPort = 0;
+                    _sessionEpoch++;
+                    _forwards.Clear();
+                }
+            }
+        }
+
         AvailabilityChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public bool IsUp
     {
@@ -189,11 +216,13 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
             return null;
 
         int handle;
+        long epoch;
         lock (_gate)
         {
             if (_disposed || _handle <= 0)
                 return null;
             handle = _handle;
+            epoch = _sessionEpoch;
         }
 
         // Verify the peer actually accepts TCP inside the overlay before returning a direct
@@ -230,7 +259,7 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
         {
             ct.ThrowIfCancellationRequested();
 
-            if (_disposed || _handle != handle)
+            if (_disposed || _handle != handle || _sessionEpoch != epoch)
                 return null;
 
             if (_forwards.TryGetValue(key, out var existing))

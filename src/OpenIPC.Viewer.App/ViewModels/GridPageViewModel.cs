@@ -198,6 +198,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
             // skip the refresh then (no tile rebuild needed).
             if (_suppressSettingsRefresh) return;
             try { await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => RefreshTilesAsync(CancellationToken.None)); }
+            catch (OperationCanceledException) { /* UI dispatcher shutting down */ }
             catch (Exception ex) { _logger.LogWarning(ex, "Grid refresh after settings change failed"); }
         };
     }
