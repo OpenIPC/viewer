@@ -244,15 +244,11 @@
           <ItemsControl ItemsSource="{Binding PageRows}" Grid.IsSharedSizeScope="True">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:CameraRowViewModel">
-                <!-- Focusable + KeyDown: a TV remote (no touch) reaches the row with the
-                     D-pad and opens the camera with OK. -->
                 <Border Classes="camera-row"
                         CornerRadius="8"
                         Padding="8,6"
                         Cursor="Hand"
-                        Focusable="True"
-                        Tapped="OnCameraCardTapped"
-                        KeyDown="OnCameraCardKeyDown">
+                        Tapped="OnCameraCardTapped">
                   <Border.ContextFlyout>
                     <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnRowMenuOpening">
                       <MenuItem Tag="manage"
@@ -304,14 +300,20 @@
                     </MenuFlyout>
                   </Border.ContextFlyout>
 
-                  <Grid>
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="Auto" />
-                      <ColumnDefinition Width="*" />
-                      <ColumnDefinition Width="Auto" SharedSizeGroup="Host" />
-                      <ColumnDefinition Width="Auto" SharedSizeGroup="Layouts" />
-                      <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                  <!-- Keep the row's focusable target and the action buttons as D-pad
+                       siblings (not nested), so XY navigation on a TV remote can step
+                       Right from the camera row onto the "⋯" / tool buttons. -->
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Grid Grid.Column="0"
+                          Background="Transparent"
+                          Focusable="True"
+                          KeyDown="OnCameraCardKeyDown">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="Host" />
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="Layouts" />
+                      </Grid.ColumnDefinitions>
 
                     <!-- Live still (pulled once per load, see RefreshThumbnailAsync) with the
                          status dot on its corner; the camera glyph is the fallback. -->
@@ -381,8 +383,9 @@
                                TextTrimming="CharacterEllipsis"
                                FontSize="{StaticResource FontSizeSm}"
                                Foreground="{StaticResource TextTertiaryBrush}" />
+                    </Grid>
 
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2" Margin="12,0,0,0">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="12,0,0,0">
                       <!-- Device tools: hidden in simple mode. -->
                       <Button Classes="row-icon"
                               IsVisible="{Binding $parent[ItemsControl].((vm:CameraLibraryPageViewModel)DataContext).Ui.IsAdvanced}"
