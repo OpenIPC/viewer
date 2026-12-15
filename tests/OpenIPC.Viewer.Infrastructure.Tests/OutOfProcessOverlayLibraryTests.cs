@@ -36,15 +36,16 @@ public sealed class OutOfProcessOverlayLibraryTests
     [Fact]
     public async Task ProbeAvailabilityAsync_returns_LoadFailed_when_helper_fails_ping_and_supports_retry()
     {
-        var attempt = 0;
+        var shouldFail = true;
+        var starts = 0;
         var changes = new List<NativeOverlayAvailability>();
         using var lib = new OutOfProcessOverlayLibrary(
             "/app",
-            p => p.EndsWith(OutOfProcessOverlayLibrary.HelperFileName, StringComparison.Ordinal),
+            p => p.Contains("runtimes", StringComparison.Ordinal) && p.EndsWith(OutOfProcessOverlayLibrary.HelperFileName, StringComparison.Ordinal),
             _ =>
             {
-                attempt++;
-                if (attempt == 1)
+                starts++;
+                if (shouldFail)
                     return new FakeHelperTransport(_ => null); // simulates immediate helper crash
                 return new FakeHelperTransport(req => req switch
                 {
@@ -62,12 +63,14 @@ public sealed class OutOfProcessOverlayLibraryTests
         // Non-forced probe returns cached LoadFailed without respawning.
         var cached = await lib.ProbeAvailabilityAsync(forceRetry: false, CancellationToken.None);
         Assert.Equal(NativeOverlayAvailability.LoadFailed, cached);
-        Assert.Equal(1, attempt);
+        Assert.Equal(1, starts);
 
         // Forced retry respawns and succeeds.
+        shouldFail = false;
         var retried = await lib.ProbeAvailabilityAsync(forceRetry: true, CancellationToken.None);
         Assert.Equal(NativeOverlayAvailability.Available, retried);
         Assert.True(lib.IsAvailable);
+        Assert.Equal(2, starts);
         Assert.Equal(new[] { NativeOverlayAvailability.LoadFailed, NativeOverlayAvailability.Available }, changes);
     }
 
