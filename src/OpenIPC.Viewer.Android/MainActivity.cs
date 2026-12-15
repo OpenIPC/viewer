@@ -48,8 +48,10 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         base.OnCreate(savedInstanceState);
 
-        // Android TV: text fields open the keyboard on OK instead of on D-pad focus.
+        // Android TV: text fields open the keyboard on OK instead of on D-pad focus,
+        // and D-pad OK (mapped to Space) activates focused MenuFlyout items.
         Platform.TvSoftKeyboard.Install(this);
+        Platform.TvMenuInput.Install(this);
 
         // Attach the activity window so KeepScreenOn applies immediately if enabled.
         (OpenIPC.Viewer.App.App.Services?.GetService(typeof(Platform.AndroidScreenWakeLock)) as Platform.AndroidScreenWakeLock)
