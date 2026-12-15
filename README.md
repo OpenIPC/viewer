@@ -297,7 +297,7 @@ Per-platform AppData root:
 
 | OS | Path |
 |---|---|
-| Windows | `%LOCALAPPDATA%\OpenIPC.Viewer\` |
+| Windows | `%LOCALAPPDATA%\OpenIPC\Viewer\` |
 | Linux | `$XDG_DATA_HOME/openipc-viewer/` (default `~/.local/share/openipc-viewer/`) |
 | macOS | `~/Library/Application Support/OpenIPC.Viewer/` |
 | Android | `/data/data/org.openipc.viewer/files/` (app-private; uninstall wipes) |

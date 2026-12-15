@@ -104,7 +104,7 @@ Four ways, all landing in the same database:
 
   | OS      | Database path                                                        |
   |---------|----------------------------------------------------------------------|
-  | Windows | `%LOCALAPPDATA%\OpenIPC.Viewer\openipc-viewer.db`                     |
+  | Windows | `%LOCALAPPDATA%\OpenIPC\Viewer\openipc-viewer.db`                     |
   | Linux   | `~/.local/share/openipc-viewer/openipc-viewer.db` (`$XDG_DATA_HOME`) |
   | macOS   | `~/Library/Application Support/OpenIPC.Viewer/openipc-viewer.db`      |
 

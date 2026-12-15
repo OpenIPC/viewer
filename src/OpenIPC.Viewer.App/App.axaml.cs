@@ -67,9 +67,7 @@ public sealed class App : Application
     {
         try
         {
-            var path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "OpenIPC.Viewer", "usersettings.json");
+            var path = Path.Combine(AppPaths.AppDataDir.FullName, "usersettings.json");
             if (!File.Exists(path))
                 return false;
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
