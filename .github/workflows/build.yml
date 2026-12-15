@@ -359,15 +359,16 @@ jobs:
       - name: Restore
         run: dotnet restore src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj
 
-      - name: Build (Release, warnings as errors)
-        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true
-
       # versionCode must grow monotonically or Android refuses to install the
       # new APK over the old one ("app already installed"). Derived from the
       # tag: major*1000000 + minor*10000 + patch*100 + rev, where rev is the
       # rc/beta number (no number → 1) and 99 for a final release — so a final
       # always outranks its own rcs and the next patch's rc01 outranks the
-      # final. Non-tag builds keep the csproj defaults (versionCode 1).
+      # final. Non-tag builds fall back to 1 / 0.1.0-beta.
+      # Must run before the Release build step: that build populates the
+      # android-arm64 obj/ directory, and MSBuild's incremental manifest target
+      # skips regenerating AndroidManifest.xml on publish if it already exists
+      # with stale csproj defaults (30001 / 0.3.1).
       - name: Compute APK version from tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -382,6 +383,9 @@ jobs:
           echo "Tag $GITHUB_REF_NAME -> versionName=$VER versionCode=$CODE"
           echo "APP_DISPLAY_VERSION=$VER" >> "$GITHUB_ENV"
           echo "APP_VERSION=$CODE" >> "$GITHUB_ENV"
+
+      - name: Build (Release, warnings as errors)
+        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true -p:ApplicationVersion="${APP_VERSION:-1}" -p:ApplicationDisplayVersion="${APP_DISPLAY_VERSION:-0.1.0-beta}"
 
       # Stable release signing (when the keystore secrets are set). Without a
       # constant key every CI run signs with a freshly generated debug key, so
@@ -427,17 +431,24 @@ jobs:
       # packed every ABI into each file. Renaming matters because all three publish
       # as org.openipc.viewer-Signed.apk, and the download-artifact merge in the
       # release job would keep only one of them; arm64 stays canonical.
-      - name: Verify APK integrity + ABI, disambiguate arm and x64
+      - name: Verify APK integrity + ABI + version, disambiguate arm and x64
         run: |
           arm64=$(ls publish/android-arm64/*-Signed.apk)
           arm=$(ls publish/android-arm/*-Signed.apk)
           x64=$(ls publish/android-x64/*-Signed.apk)
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
+          expected_code="${APP_VERSION:-1}"
+          expected_name="${APP_DISPLAY_VERSION:-0.1.0-beta}"
           check() {
-            echo "Integrity check: $1 (expect $2)"
+            echo "Integrity check: $1 (expect ABI=$2 versionCode=$expected_code versionName=$expected_name)"
             unzip -t "$1" > /dev/null
-            abis=$("$aapt" dump badging "$1" | sed -n "s/^native-code: //p" | tr -d "'")
+            badging=$("$aapt" dump badging "$1")
+            abis=$(printf '%s\n' "$badging" | sed -n "s/^native-code: //p" | tr -d "'")
             [ "$abis" = "$2" ] || { echo "::error::$1 packs ABIs [$abis], expected [$2]"; exit 1; }
+            vcode=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p")
+            vname=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+            [ "$vcode" = "$expected_code" ] || { echo "::error::$1 has versionCode [$vcode], expected [$expected_code]"; exit 1; }
+            [ "$vname" = "$expected_name" ] || { echo "::error::$1 has versionName [$vname], expected [$expected_name]"; exit 1; }
           }
           check "$arm64" arm64-v8a
           check "$arm" armeabi-v7a
