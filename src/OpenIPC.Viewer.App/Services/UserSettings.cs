@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using OpenIPC.Viewer.Core.Entities;
+using OpenIPC.Viewer.Core.Video;
+
 namespace OpenIPC.Viewer.App.Services;
 
 // User-tweakable preferences persisted to AppDataDir/usersettings.json.
@@ -59,7 +64,9 @@ public sealed record UserSettings(
     // platform execution provider with a CPU fallback; "force-cpu" pins CPU.
     string AiAcceleration = "auto",
     // Audio listen (Phase 17.3). Muted by default — a freshly opened camera
-    // never plays sound until the user taps the speaker. Volume is a 0..1 gain.
+    // never plays sound until the user taps the speaker. AudioVolume is the
+    // fallback 0..AudioMonitor.MaxVolume gain for cameras without a saved
+    // per-camera level in CameraVolumes.
     bool AudioMuted = true,
     double AudioVolume = 1.0,
     // Tabbed layouts (Phase 19.1). Id of the layout shown in the Live grid; 0 =
@@ -160,7 +167,28 @@ public sealed record UserSettings(
     bool KeepScreenAwake = false,
     // Automatically restart live streams when returning from screen lock or
     // background (mobile), instead of waiting for backoff or a manual Retry tap.
-    bool AutoReconnectOnResume = true)
+    bool AutoReconnectOnResume = true,
+    // Independent per-camera playback gain (0..AudioMonitor.MaxVolume, 1.0 = 100%).
+    // Keyed by CameraId GUID ("D"). Cameras absent here fall back to AudioVolume.
+    Dictionary<string, double>? CameraVolumes = null)
 {
     public static UserSettings Default => new();
+
+    public double GetCameraVolume(CameraId cameraId)
+    {
+        var key = cameraId.Value.ToString("D");
+        if (CameraVolumes is not null && CameraVolumes.TryGetValue(key, out var volume))
+            return Math.Clamp(volume, 0.0, AudioMonitor.MaxVolume);
+        return Math.Clamp(AudioVolume, 0.0, AudioMonitor.MaxVolume);
+    }
+
+    public UserSettings WithCameraVolume(CameraId cameraId, double volume)
+    {
+        var clamped = Math.Clamp(volume, 0.0, AudioMonitor.MaxVolume);
+        var map = CameraVolumes is not null
+            ? new Dictionary<string, double>(CameraVolumes, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        map[cameraId.Value.ToString("D")] = clamped;
+        return this with { CameraVolumes = map };
+    }
 }

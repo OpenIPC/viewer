@@ -210,11 +210,11 @@ public sealed partial class GridPage : UserControl
     {
         if (sender is not Control { DataContext: CameraTileViewModel tile }) return;
 
-        // The Tapped gesture bubbles up from inner controls, and Buttons don't
-        // mark it handled — so a tap on the Snapshot/Listen button would also
-        // open the camera. Ignore taps that originate inside a Button.
+        // The Tapped gesture bubbles up from inner controls, and Buttons/Sliders
+        // don't mark it handled — so a tap on Snapshot/Listen/Volume would also
+        // open the camera. Ignore taps that originate inside a Button or Slider.
         if (e.Source is Visual source &&
-            source.GetSelfAndVisualAncestors().TakeWhile(v => v != sender).OfType<Button>().Any())
+            source.GetSelfAndVisualAncestors().TakeWhile(v => v != sender).Any(v => v is Button or Slider))
             return;
 
         // In selection mode the tap toggles the tile's checkbox instead of
@@ -249,6 +249,9 @@ public sealed partial class GridPage : UserControl
         if (sender is not Control source) return;
         if (source.DataContext is not CameraTileViewModel tile) return;
         if (!e.GetCurrentPoint(source).Properties.IsLeftButtonPressed) return;
+        if (e.Source is Visual visual &&
+            visual.GetSelfAndVisualAncestors().TakeWhile(v => v != sender).Any(v => v is Button or Slider))
+            return;
         _pressedTile = tile;
         _pressPoint = e.GetPosition(this);
         _pressArgs = e;

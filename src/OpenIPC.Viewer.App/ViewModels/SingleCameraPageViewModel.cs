@@ -373,10 +373,11 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         if (_nvrEvents is not null && OpenIPC.Viewer.Core.Nvr.NvrCameraTokens.TryParse(_camera.OnvifProfileToken, out _))
             _nvrEvents.DetectionsUpdated += OnNvrDetectionsUpdated;
 
-        // Hydrate the shared monitor from the persisted prefs and reflect any
-        // later change (incl. from another page) back into the speaker UI.
+        // Hydrate the shared monitor from this camera's persisted volume and the
+        // global mute state, and reflect any later changes back into the UI.
+        _volume = _userSettings.Current.GetCameraVolume(_camera.Id);
         _audio.Muted = _userSettings.Current.AudioMuted;
-        _audio.Volume = (float)_userSettings.Current.AudioVolume;
+        _audio.Volume = (float)_volume;
         _audio.Changed += OnAudioChanged;
 
         _talk.StateChanged += OnTalkChanged;
@@ -507,49 +508,61 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         }
     }
 
+    private double _volume = 1.0;
+
     public bool IsMuted
     {
         get => _audio.Muted;
         set
         {
             if (_audio.Muted == value) return;
-            _audio.Muted = value; // raises Changed → OnAudioChanged re-raises + persists
+            _audio.Muted = value;
+            _ = _userSettings.UpdateAsync(cur => cur.AudioMuted == value ? cur : cur with { AudioMuted = value });
         }
     }
 
     public double Volume
     {
-        get => _audio.Volume;
+        get => _volume;
         set
         {
-            if (Math.Abs(_audio.Volume - value) < 0.0001) return;
-            _audio.Volume = (float)value;
+            var clamped = Math.Clamp(value, 0.0, AudioMonitor.MaxVolume);
+            if (Math.Abs(_volume - clamped) < 0.0001) return;
+            _volume = clamped;
+            OnPropertyChanged(nameof(Volume));
+            OnPropertyChanged(nameof(VolumeText));
+            OnPropertyChanged(nameof(IsVolumeBoosted));
+            if (_audio.AttachedCamera == _camera.Id || _audio.AttachedCamera is null)
+                _audio.Volume = (float)clamped;
+            _ = _userSettings.UpdateAsync(cur => cur.WithCameraVolume(_camera.Id, clamped));
         }
     }
 
+    public string VolumeText => $"{(int)Math.Round(_volume * 100)}%";
+    public bool IsVolumeBoosted => _volume > 1.005;
+
     [RelayCommand]
     private void ToggleMute() => IsMuted = !IsMuted;
+
+    [RelayCommand]
+    private void ResetVolume() => Volume = 1.0;
 
     private void OnAudioChanged(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (_audio.AttachedCamera == _camera.Id && Math.Abs(_volume - _audio.Volume) >= 0.0001)
+            {
+                _volume = _audio.Volume;
+                OnPropertyChanged(nameof(Volume));
+                OnPropertyChanged(nameof(VolumeText));
+                OnPropertyChanged(nameof(IsVolumeBoosted));
+            }
             OnPropertyChanged(nameof(IsMuted));
-            OnPropertyChanged(nameof(Volume));
             OnPropertyChanged(nameof(AudioAvailable));
             OnPropertyChanged(nameof(IsAudioControlVisible));
             OnPropertyChanged(nameof(ShowEnableAudioHint));
         });
-        PersistAudioPrefs();
-    }
-
-    private void PersistAudioPrefs()
-    {
-        var cur = _userSettings.Current;
-        if (cur.AudioMuted == _audio.Muted && Math.Abs(cur.AudioVolume - _audio.Volume) < 0.0001)
-            return;
-        var next = cur with { AudioMuted = _audio.Muted, AudioVolume = _audio.Volume };
-        _ = _userSettings.UpdateAsync(next);
     }
 
     // --- Push-to-talk (Phase 17.6) ----------------------------------------
@@ -1055,7 +1068,10 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
                 // attaching here silences any previously listened camera). Sound
                 // only plays once unmuted; default is muted.
                 if (_audio.IsAvailable)
+                {
+                    _audio.Volume = (float)_volume;
                     _audio.Attach(session, _camera.Id);
+                }
 
                 AttachAnalyticsFallback(session);
             }

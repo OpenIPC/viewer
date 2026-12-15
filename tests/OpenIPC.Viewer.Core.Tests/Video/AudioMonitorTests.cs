@@ -63,6 +63,40 @@ public class AudioMonitorTests
     }
 
     [Fact]
+    public void AmplifiedVolume_BoostsQuietSamplesAndSaturatesLoudSamples()
+    {
+        // 1000 * 1.5 = 1500, -1000 * 1.5 = -1500; 25000 * 1.5 saturates to short.MaxValue,
+        // -25000 * 1.5 saturates to short.MinValue (no wraparound).
+        var samples = new short[] { 1000, -1000, 25000, -25000 };
+        var input = new byte[samples.Length * 2];
+        Buffer.BlockCopy(samples, 0, input, 0, input.Length);
+
+        var scaled = AudioMonitor.ApplyGain(input, 1.5f);
+
+        Assert.Equal((short)1500, BitConverter.ToInt16(scaled, 0));
+        Assert.Equal((short)-1500, BitConverter.ToInt16(scaled, 2));
+        Assert.Equal(short.MaxValue, BitConverter.ToInt16(scaled, 4));
+        Assert.Equal(short.MinValue, BitConverter.ToInt16(scaled, 6));
+    }
+
+    [Fact]
+    public void AmplifiedVolume_AppliesGainInPipelineAndClampsAtMax()
+    {
+        var output = new FakeOutput();
+        using var m = new AudioMonitor(output) { Muted = false, Volume = 3.5f };
+        Assert.Equal(AudioMonitor.MaxVolume, m.Volume);
+
+        var session = new FakeSession();
+        m.Attach(session, Cam());
+
+        var pcm = BitConverter.GetBytes((short)1000);
+        session.Push(Frame(pcm));
+
+        var written = Assert.Single(output.Writes);
+        Assert.Equal((short)2000, BitConverter.ToInt16(written, 0));
+    }
+
+    [Fact]
     public void OneSourcePolicy_AttachingSecondSilencesFirst()
     {
         var output = new FakeOutput();

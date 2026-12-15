@@ -246,13 +246,38 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         ? $"{kbps / 1000:F1} Mb/s"
         : $"{kbps:F0} kb/s";
 
-    // --- Audio listen (Phase 17): per-tile speaker toggle --------------------
+    // --- Audio listen (Phase 17): per-tile speaker toggle + per-camera volume -
     // Shown when a native sink exists and we don't positively know the camera
     // has no mic. Same lenient ONVIF gate as the talk button: only hide when a
     // probed camera reports no audio-in (non-ONVIF/unprobed cameras still show).
+    private double _volume = 1.0;
+
     public bool AudioAvailable =>
         _audio.IsAvailable && !(Camera.OnvifEnabled && !Camera.HasAudioIn);
     public bool IsListening => _audio.AttachedCamera == Camera.Id;
+
+    public double Volume
+    {
+        get => _volume;
+        set
+        {
+            var clamped = Math.Clamp(value, 0.0, AudioMonitor.MaxVolume);
+            if (Math.Abs(_volume - clamped) < 0.0001) return;
+            _volume = clamped;
+            OnPropertyChanged(nameof(Volume));
+            OnPropertyChanged(nameof(VolumeText));
+            OnPropertyChanged(nameof(IsVolumeBoosted));
+            if (_audio.AttachedCamera == Camera.Id)
+                _audio.Volume = (float)clamped;
+            _ = _userSettings.UpdateAsync(cur => cur.WithCameraVolume(Camera.Id, clamped));
+        }
+    }
+
+    public string VolumeText => $"{(int)Math.Round(_volume * 100)}%";
+    public bool IsVolumeBoosted => _volume > 1.005;
+
+    [RelayCommand]
+    private void ResetVolume() => Volume = 1.0;
 
     [RelayCommand]
     private void ToggleListen()
@@ -266,10 +291,15 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         }
         else
         {
+            _volume = _userSettings.Current.GetCameraVolume(Camera.Id);
+            _audio.Volume = (float)_volume;
             Session.SetAudioEnabled(true);
             _audio.Attach(Session, Camera.Id); // silences the previously-listening tile
             _audio.Muted = false;              // listening from a tile implies "play it"
             _listening = true;
+            OnPropertyChanged(nameof(Volume));
+            OnPropertyChanged(nameof(VolumeText));
+            OnPropertyChanged(nameof(IsVolumeBoosted));
         }
         OnPropertyChanged(nameof(IsListening));
     }
@@ -283,6 +313,13 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
             {
                 _listening = false;
                 Session?.SetAudioEnabled(false);
+            }
+            if (_audio.AttachedCamera == Camera.Id && Math.Abs(_volume - _audio.Volume) >= 0.0001)
+            {
+                _volume = _audio.Volume;
+                OnPropertyChanged(nameof(Volume));
+                OnPropertyChanged(nameof(VolumeText));
+                OnPropertyChanged(nameof(IsVolumeBoosted));
             }
             OnPropertyChanged(nameof(IsListening));
         });
@@ -322,6 +359,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         _stillsIntervalSeconds = stillsIntervalSeconds;
         _nvrEvents = nvrEvents;
         _logger = logger;
+        _volume = _userSettings.Current.GetCameraVolume(camera.Id);
 
         _coordinator.Invalidated += OnCoordinatorInvalidated;
         _audio.Changed += OnAudioChanged;
@@ -571,6 +609,7 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
             // quality swap / reconnect (the monitor still points at our camera).
             if (_audio.AttachedCamera == Camera.Id)
             {
+                _audio.Volume = (float)_volume;
                 session.SetAudioEnabled(true);
                 _audio.Attach(session, Camera.Id);
                 _listening = true;
