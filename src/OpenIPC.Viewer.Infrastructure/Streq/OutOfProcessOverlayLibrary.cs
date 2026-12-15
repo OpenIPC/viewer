@@ -530,7 +530,7 @@ internal sealed class OutOfProcessOverlayLibrary : INativeOverlayLibrary, IDispo
             _transport = transport;
             _onFaulted = onFaulted;
             _transport.Exited += OnTransportExited;
-            _ = Task.Run(ReadLoopAsync);
+            _ = ReadLoopAsync();
         }
 
         public HelperResponse? SendSync(HelperRequest request, TimeSpan timeout, bool faultOnFailure = true)

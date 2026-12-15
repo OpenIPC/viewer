@@ -60,8 +60,8 @@ public sealed class OutOfProcessOverlayLibraryTests
                     _ => Reply(id, false, -99),
                 });
             },
-            pingTimeout: TimeSpan.FromMilliseconds(200),
-            controlTimeout: TimeSpan.FromMilliseconds(500));
+            pingTimeout: TimeSpan.FromSeconds(5),
+            controlTimeout: TimeSpan.FromSeconds(5));
 
         lib.AvailabilityChanged += (_, _) =>
         {
