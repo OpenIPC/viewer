@@ -6,8 +6,6 @@ using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Threading;
@@ -41,7 +39,6 @@ public sealed class App : Application
     // is fast, so without a minimum beat the splash would just flicker.
     private static readonly TimeSpan MobileSplashMinDuration = TimeSpan.FromSeconds(1.6);
     private static readonly TimeSpan MobileSplashFadeDuration = TimeSpan.FromMilliseconds(400);
-    private static bool _menuSpaceHandlerRegistered;
 
     public override void Initialize()
     {
@@ -90,16 +87,6 @@ public sealed class App : Application
         // First, before any of the app's own work can start failing: a network fault on a
         // background continuation must end as a logged error, not as a killed process.
         CrashGuard.Install(Services);
-
-        // Android TV maps the remote's OK button (DpadCenter) to Key.Space, while
-        // Avalonia's menu interaction handler only activates MenuItems on Enter.
-        // Forward Space as Enter on every MenuBase (MenuFlyoutPresenter, ContextMenu, Menu)
-        // so D-pad OK triggers menu items and opens submenus across the whole app.
-        if (!_menuSpaceHandlerRegistered)
-        {
-            _menuSpaceHandlerRegistered = true;
-            InputElement.KeyDownEvent.AddClassHandler<MenuBase>(OnMenuKeyDown, RoutingStrategies.Bubble);
-        }
 
         // A streq://pair link opened while the app runs (Android, macOS, iOS deliver it as an
         // activation). Desktop heads pass theirs in as an argument instead — see Program.Main.
@@ -342,21 +329,5 @@ public sealed class App : Application
         // otherwise, hiding our light icon). Dark unless the user chose the light theme.
         var dark = Current?.ActualThemeVariant != Avalonia.Styling.ThemeVariant.Light;
         WindowChrome.ApplyTitleBarTheme(window, dark);
-    }
-
-    private static void OnMenuKeyDown(MenuBase menu, KeyEventArgs e)
-    {
-        if (e.Handled || e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None)
-            return;
-
-        e.Handled = true;
-        var target = e.Source as Interactive ?? menu;
-        target.RaiseEvent(new KeyEventArgs
-        {
-            RoutedEvent = InputElement.KeyDownEvent,
-            Source = target,
-            Key = Key.Enter,
-            PhysicalKey = PhysicalKey.Enter,
-        });
     }
 }
