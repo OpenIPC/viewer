@@ -72,6 +72,15 @@
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
       <Visible>false</Visible>
     </Content>
+    <!-- Out-of-process pure-Go wireguard-go helper for Linux desktop (avoids loading Go
+         runtime signal handlers / TLS into CoreCLR). -->
+    <Content Include="..\..\runtimes\linux-x64\native\streq-wg-helper"
+             Condition="Exists('..\..\runtimes\linux-x64\native\streq-wg-helper')">
+      <Link>runtimes\linux-x64\native\streq-wg-helper</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      <Visible>false</Visible>
+    </Content>
     <Content Include="..\..\runtimes\osx-arm64\native\*.dylib"
              Condition="Exists('..\..\runtimes\osx-arm64\native')">
       <Link>runtimes\osx-arm64\native\%(Filename)%(Extension)</Link>

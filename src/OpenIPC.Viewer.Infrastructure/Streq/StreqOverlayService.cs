@@ -181,15 +181,17 @@ public sealed class StreqOverlayService : IOverlayTunnelController, IDisposable
 
         try
         {
-            var availability = await _tunnel.ProbeNativeAvailabilityAsync(forceNativeRetry, ct).ConfigureAwait(false);
-            if (availability != NativeOverlayAvailability.Available)
+            // Check sign-in state before probing/loading the native overlay backend so signed-out
+            // launches never dlopen libstreq_wg or spawn the Linux helper process unnecessarily.
+            var bearer = await _secrets.GetAsync(StreqSecretKeys.Bearer, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(bearer))
                 return false;
 
             if (!IsCurrentGeneration(gen))
                 return false;
 
-            var bearer = await _secrets.GetAsync(StreqSecretKeys.Bearer, ct).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(bearer))
+            var availability = await _tunnel.ProbeNativeAvailabilityAsync(forceNativeRetry, ct).ConfigureAwait(false);
+            if (availability != NativeOverlayAvailability.Available)
                 return false;
 
             if (!IsCurrentGeneration(gen))

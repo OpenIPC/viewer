@@ -62,6 +62,12 @@ public sealed class NativeOverlayTunnel : IOverlayTunnel, IOverlayP2pDriver, IDi
 
     private static INativeOverlayLibrary ConfigureDefaultLibrary(IOverlayNativePackageProbe? packageProbe)
     {
+        // On Linux desktop, run wireguard-go out-of-process via streq-wg-helper instead of
+        // dlopen'ing a Go c-shared library into CoreCLR (avoids Go/CoreCLR signal-stack and
+        // glibc >= 2.40 TLS collisions in CoreCLR's GC thread-suspension handler).
+        if (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+            return OutOfProcessOverlayLibrary.Instance;
+
         if (packageProbe is not null)
             PInvokeNativeOverlayLibrary.ConfigurePackageProbe(packageProbe.IsNativeLibraryPackaged);
         return PInvokeNativeOverlayLibrary.Instance;

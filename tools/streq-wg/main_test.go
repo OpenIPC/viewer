@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -137,5 +139,42 @@ last_handshake_time_sec=1700000420
 
 	if _, _, ok := parsePeerHandshake(ipc, "cccc3333"); ok {
 		t.Fatal("expected unknown peer not to be found")
+	}
+}
+
+func TestServeHelperPingAndInvalidHandle(t *testing.T) {
+	in := strings.Join([]string{
+		`{"op":"ping"}`,
+		`{"op":"forward_tcp","handle":9999,"target_ip":"10.80.1.2","target_port":554}`,
+		`{"op":"peer_handshake","handle":9999,"peer_pub_key":"aaaa"}`,
+		`{"op":"quit"}`,
+	}, "\n") + "\n"
+
+	var out bytes.Buffer
+	serveHelper(strings.NewReader(in), &out)
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 responses, got %d: %q", len(lines), out.String())
+	}
+
+	var ping helperResponse
+	if err := json.Unmarshal([]byte(lines[0]), &ping); err != nil || !ping.Ok || ping.Code != 1 {
+		t.Fatalf("unexpected ping response: %q (err=%v)", lines[0], err)
+	}
+
+	var fwd helperResponse
+	if err := json.Unmarshal([]byte(lines[1]), &fwd); err != nil || !fwd.Ok || fwd.Code != -2 {
+		t.Fatalf("unexpected forward_tcp response: %q (err=%v)", lines[1], err)
+	}
+
+	var hs helperResponse
+	if err := json.Unmarshal([]byte(lines[2]), &hs); err != nil || !hs.Ok || hs.Code != -2 {
+		t.Fatalf("unexpected peer_handshake response: %q (err=%v)", lines[2], err)
+	}
+
+	var quit helperResponse
+	if err := json.Unmarshal([]byte(lines[3]), &quit); err != nil || !quit.Ok || quit.Code != 0 {
+		t.Fatalf("unexpected quit response: %q (err=%v)", lines[3], err)
 	}
 }

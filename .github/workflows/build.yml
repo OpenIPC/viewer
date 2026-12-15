@@ -115,7 +115,7 @@ jobs:
           }
           Pop-Location
 
-      - name: Build streq_wg native library (Linux)
+      - name: Build streq-wg-helper binary (Linux)
         if: runner.os == 'Linux'
         run: |
           cd tools/streq-wg
@@ -124,8 +124,8 @@ jobs:
           if [ ! -f go.sum ]; then go mod tidy; mod_flag="-mod=mod"; generated_sum=1; fi
           go test "$mod_flag" ./...
           mkdir -p ../../runtimes/linux-x64/native
-          CGO_ENABLED=1 GOOS=linux GOARCH=amd64 CGO_LDFLAGS="-Wl,-z,nodelete" go build "$mod_flag" -buildmode=c-shared -o ../../runtimes/linux-x64/native/libstreq_wg.so .
-          rm -f ../../runtimes/linux-x64/native/libstreq_wg.h
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build "$mod_flag" -o ../../runtimes/linux-x64/native/streq-wg-helper .
+          chmod +x ../../runtimes/linux-x64/native/streq-wg-helper
           if [ "$generated_sum" -eq 1 ]; then rm -f go.sum && git checkout -- go.mod; fi
 
       - name: Build streq_wg native library (macOS)

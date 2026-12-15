@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenIPC.Viewer.Core.Platform;
+using OpenIPC.Viewer.Core.RemoteAccess;
 using OpenIPC.Viewer.Core.Streq;
 using OpenIPC.Viewer.Infrastructure.Streq;
 
@@ -61,6 +62,7 @@ public sealed class StreqOverlayServiceTests
         Assert.False(started);
         Assert.False(svc.IsUp);
         Assert.Equal(0, streq.SelfEnrollCalls);
+        Assert.Equal(0, native.ProbeCalls);
         Assert.Equal(0, native.OpenCalls);
     }
 
@@ -239,8 +241,17 @@ public sealed class StreqOverlayServiceTests
     private sealed class StubNativeLib : INativeOverlayLibrary
     {
         public bool IsAvailable { get; set; } = true;
+        public int ProbeCalls { get; private set; }
         public int OpenCalls { get; private set; }
         public int CloseCalls { get; private set; }
+
+        public Task<NativeOverlayAvailability> ProbeAvailabilityAsync(bool forceRetry, CancellationToken ct)
+        {
+            ProbeCalls++;
+            return Task.FromResult(IsAvailable
+                ? NativeOverlayAvailability.Available
+                : NativeOverlayAvailability.NotBundled);
+        }
 
         public int Open(string uapiConfig, string localIp, int mtu)
         {
