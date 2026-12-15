@@ -2,6 +2,8 @@ using System;
 using Avalonia;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenIPC.Viewer.App;
+using OpenIPC.Viewer.Infrastructure.Platform;
 
 namespace OpenIPC.Viewer.Desktop;
 
@@ -13,6 +15,26 @@ internal static class Program
         // Velopack install/update/uninstall hooks must run before anything else in Main.
         // No-op when running from a portable archive or debug output.
         Velopack.VelopackApp.Build().Run();
+
+        // One-time migration of Windows user data out of Velopack's install directory
+        // (%LOCALAPPDATA%\OpenIPC.Viewer\ -> %LOCALAPPDATA%\OpenIPC\Viewer\). Runs
+        // before --server-only, SingleInstanceGuard, or DI touches AppPaths so both
+        // desktop and server-only modes see the consistent migrated root, and a
+        // migration failure aborts startup rather than opening partial state.
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                WindowsLegacyDataMigrator.MigrateIfNeeded(
+                    PlatformPaths.GetLegacyWindowsAppDataPath(),
+                    PlatformPaths.GetWindowsAppDataPath());
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Failed to migrate Windows user data: {ex}");
+                return 1;
+            }
+        }
 
 #if DEBUG
         // Route System.Diagnostics.Trace (and Avalonia's LogToTrace) to the console
