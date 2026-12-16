@@ -473,9 +473,10 @@ jobs:
             vname=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
             [ "$vcode" = "$expected_code" ] || { echo "::error::$1 has versionCode [$vcode], expected [$expected_code]"; exit 1; }
             [ "$vname" = "$expected_name" ] || { echo "::error::$1 has versionName [$vname], expected [$expected_name]"; exit 1; }
-            sig_out=$("$apksigner" verify --print-certs "$1")
-            sha256=$(printf '%s\n' "$sig_out" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]')
-            [ -n "$sha256" ] || { echo "::error::$1 has no Signer #1 SHA-256 digest"; exit 1; }
+            sig_out=$("$apksigner" verify -v --print-certs "$1" 2>&1)
+            printf '%s\n' "$sig_out"
+            sha256=$(printf '%s\n' "$sig_out" | grep -v '^Source Stamp' | sed -n 's/^.*certificate SHA-256 digest:[[:space:]]*//p' | head -n 1 | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+            [ -n "$sha256" ] || { echo "::error::$1 has no signer SHA-256 digest"; exit 1; }
             if [ -n "$expected_sha256" ]; then
               [ "$sha256" = "$expected_sha256" ] || { echo "::error::$1 signed with [$sha256], expected release keystore [$expected_sha256]"; exit 1; }
             elif [ -z "$first_sha256" ]; then
