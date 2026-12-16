@@ -392,13 +392,15 @@ jobs:
           echo "APP_DISPLAY_VERSION=$VER" >> "$GITHUB_ENV"
           echo "APP_VERSION=$CODE" >> "$GITHUB_ENV"
 
-      - name: Build (Release, warnings as errors)
-        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION"
-
       # Stable release signing (when the keystore secrets are set). Without a
       # constant key every CI run signs with a freshly generated debug key, so
       # Android rejects each new release as a signature mismatch until the app
       # is uninstalled. Passwords go via env: indirection, not argv.
+      # Must run before the Release build step: BuildDependsOn includes `_Sign`,
+      # and `_Sign`'s MSBuild Inputs (build.props, unsigned APK) do not track
+      # AndroidKeyStore/AndroidSigningKeyStore. If `dotnet build` runs without
+      # $SIGN_ARGS, it signs the arm64 APK with the ephemeral debug key and the
+      # subsequent `dotnet publish` skips `_Sign` as up-to-date.
       - name: Set up release signing
         if: env.ANDROID_KEYSTORE_B64 != ''
         run: |
@@ -410,6 +412,9 @@ jobs:
               -p:AndroidSigningStorePass=env:ANDROID_STORE_PASS \
               -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASS"
           } >> "$GITHUB_ENV"
+
+      - name: Build (Release, warnings as errors)
+        run: dotnet build src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-arm64 -p:RuntimeIdentifiers=android-arm64 -p:TreatWarningsAsErrors=true -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION" $SIGN_ARGS
 
       # One ABI per APK. `-r` alone is not enough: the Android SDK reads the plural
       # RuntimeIdentifiers to decide which lib/<abi> folders go into the package, so
@@ -430,23 +435,34 @@ jobs:
       - name: Publish APK (android-x64)
         run: dotnet publish src/OpenIPC.Viewer.Android/OpenIPC.Viewer.Android.csproj -c Release --no-restore -f net10.0-android -r android-x64 -p:RuntimeIdentifiers=android-x64 -o publish/android-x64 -p:ApplicationVersion="$APP_VERSION" -p:ApplicationDisplayVersion="$APP_DISPLAY_VERSION" $SIGN_ARGS
 
-      # Hard gate against shipping a corrupt APK. Both v0.3.4 and v0.3.6 went out
-      # with a bad CRC-32 on lib/<abi>/libassembly-store.so (a floating-toolchain
-      # packaging regression), so Android rejected them as "package corrupt" on
-      # every device. `unzip -t` walks every entry and fails on a CRC mismatch,
-      # so a malformed APK breaks the build here instead of reaching users.
-      # The ABI check catches the other way this goes wrong: a publish that quietly
-      # packed every ABI into each file. Renaming matters because all three publish
-      # as org.openipc.viewer-Signed.apk, and the download-artifact merge in the
-      # release job would keep only one of them; arm64 stays canonical.
-      - name: Verify APK integrity + ABI + version, disambiguate arm and x64
+      # Hard gate against shipping a corrupt, mis-versioned, or wrongly signed APK.
+      # Both v0.3.4 and v0.3.6 went out with a bad CRC-32 on libassembly-store.so
+      # (`unzip -t` catches that); v0.4.11/v0.4.12 shipped arm64 signed with an
+      # ephemeral debug key because `Build` ran before `Set up release signing`
+      # (`apksigner verify --print-certs` catches that). Renaming matters because
+      # all three publish as org.openipc.viewer-Signed.apk, and the
+      # download-artifact merge in the release job would keep only one of them;
+      # arm64 stays canonical.
+      - name: Verify APK integrity + ABI + version + signature, disambiguate arm and x64
         run: |
           arm64=$(ls publish/android-arm64/*-Signed.apk)
           arm=$(ls publish/android-arm/*-Signed.apk)
           x64=$(ls publish/android-x64/*-Signed.apk)
           aapt=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           expected_code="$APP_VERSION"
           expected_name="$APP_DISPLAY_VERSION"
+          expected_sha256=""
+          first_sha256=""
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            expected_sha256=$(keytool -J-Duser.language=en -list -v \
+              -keystore "$RUNNER_TEMP/release.keystore" \
+              -alias "$ANDROID_KEY_ALIAS" \
+              -storepass:env ANDROID_STORE_PASS \
+              | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            [ -n "$expected_sha256" ] || { echo "::error::Failed to read SHA-256 fingerprint from release keystore"; exit 1; }
+            echo "Expected release signing SHA-256: $expected_sha256"
+          fi
           check() {
             echo "Integrity check: $1 (expect ABI=$2 versionCode=$expected_code versionName=$expected_name)"
             unzip -t "$1" > /dev/null
@@ -457,6 +473,16 @@ jobs:
             vname=$(printf '%s\n' "$badging" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
             [ "$vcode" = "$expected_code" ] || { echo "::error::$1 has versionCode [$vcode], expected [$expected_code]"; exit 1; }
             [ "$vname" = "$expected_name" ] || { echo "::error::$1 has versionName [$vname], expected [$expected_name]"; exit 1; }
+            sig_out=$("$apksigner" verify --print-certs "$1")
+            sha256=$(printf '%s\n' "$sig_out" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]')
+            [ -n "$sha256" ] || { echo "::error::$1 has no Signer #1 SHA-256 digest"; exit 1; }
+            if [ -n "$expected_sha256" ]; then
+              [ "$sha256" = "$expected_sha256" ] || { echo "::error::$1 signed with [$sha256], expected release keystore [$expected_sha256]"; exit 1; }
+            elif [ -z "$first_sha256" ]; then
+              first_sha256="$sha256"
+            else
+              [ "$sha256" = "$first_sha256" ] || { echo "::error::$1 signed with [$sha256], expected [$first_sha256] to match other ABIs"; exit 1; }
+            fi
           }
           check "$arm64" arm64-v8a
           check "$arm" armeabi-v7a
