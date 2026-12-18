@@ -33,15 +33,25 @@ public sealed class CameraTransferService
         _log = log;
     }
 
+    private static string? _deviceNameOverride;
+
+    /// <summary>
+    /// How this install identifies itself during camera transfers (both when sharing and when
+    /// requesting). Defaults to <see cref="Environment.MachineName"/>; mobile heads override it
+    /// with the device's name/model because Android reports "localhost" as the machine name.
+    /// </summary>
     public static string DeviceName
     {
         get
         {
-            var name = Environment.MachineName;
+            var name = string.IsNullOrWhiteSpace(_deviceNameOverride)
+                ? Environment.MachineName
+                : _deviceNameOverride;
             if (string.IsNullOrWhiteSpace(name)) name = "Viewer";
             name = name.Replace('\r', ' ').Replace('\n', ' ').Trim();
             return name.Length <= 40 ? name : name[..40];
         }
+        set => _deviceNameOverride = value;
     }
 
     // Listen until cancelled, or until one copy has been sent. approve runs on a
@@ -148,7 +158,7 @@ public sealed class CameraTransferService
 
         using var ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var mine = Convert.ToBase64String(ecdh.PublicKey.ExportSubjectPublicKeyInfo());
-        var hello = Encoding.ASCII.GetBytes($"OIPC1\nPULL\n{DeviceName}\n{mine}\n");
+        var hello = Encoding.UTF8.GetBytes($"OIPC1\nPULL\n{DeviceName}\n{mine}\n");
         await stream.WriteAsync(hello, token).ConfigureAwait(false);
 
         var magic = await ReadLineAsync(stream, 16, token).ConfigureAwait(false);
@@ -182,7 +192,7 @@ public sealed class CameraTransferService
 
     private async Task ReplyToDiscoveryAsync(UdpClient udp, int tcpPort, CancellationToken ct)
     {
-        var reply = Encoding.ASCII.GetBytes($"OIPC1\nHOST\n{DeviceName}\n{tcpPort}\n");
+        var reply = Encoding.UTF8.GetBytes($"OIPC1\nHOST\n{DeviceName}\n{tcpPort}\n");
         while (!ct.IsCancellationRequested)
         {
             UdpReceiveResult packet;
@@ -219,7 +229,7 @@ public sealed class CameraTransferService
                 headers.CancelAfter(HeaderDeadline);
                 var magic = await ReadLineAsync(stream, 16, headers.Token).ConfigureAwait(false);
                 var verb = await ReadLineAsync(stream, 16, headers.Token).ConfigureAwait(false);
-                var name = await ReadLineAsync(stream, 80, headers.Token).ConfigureAwait(false);
+                var name = await ReadLineAsync(stream, 160, headers.Token).ConfigureAwait(false);
                 var theirKey = await ReadLineAsync(stream, 256, headers.Token).ConfigureAwait(false);
                 if (magic != "OIPC1" || verb != "PULL" || string.IsNullOrEmpty(theirKey))
                 {
@@ -303,7 +313,7 @@ public sealed class CameraTransferService
     {
         name = "";
         port = 0;
-        var text = Encoding.ASCII.GetString(buffer);
+        var text = Encoding.UTF8.GetString(buffer);
         var lines = text.Split('\n');
         if (lines.Length < 4 || lines[0] != "OIPC1" || lines[1] != "HOST") return false;
         if (string.IsNullOrWhiteSpace(lines[2])) return false;
@@ -346,16 +356,21 @@ public sealed class CameraTransferService
         await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
     }
 
-    private static async Task<string> ReadLineAsync(Stream stream, int maxChars, CancellationToken ct)
+    private static async Task<string> ReadLineAsync(Stream stream, int maxBytes, CancellationToken ct)
     {
-        var sb = new StringBuilder();
+        var bytes = new List<byte>(Math.Min(maxBytes, 64));
         var one = new byte[1];
-        while (sb.Length <= maxChars)
+        while (bytes.Count <= maxBytes)
         {
             var n = await stream.ReadAsync(one.AsMemory(0, 1), ct).ConfigureAwait(false);
             if (n == 0) throw new IOException("The other Viewer closed the connection.");
-            if (one[0] == (byte)'\n') return sb.ToString().TrimEnd('\r');
-            if (one[0] != (byte)'\r') sb.Append((char)one[0]);
+            if (one[0] == (byte)'\n')
+            {
+                if (bytes.Count > 0 && bytes[^1] == (byte)'\r')
+                    bytes.RemoveAt(bytes.Count - 1);
+                return Encoding.UTF8.GetString(bytes.ToArray());
+            }
+            if (one[0] != (byte)'\r') bytes.Add(one[0]);
         }
         throw new IOException("The other Viewer sent a header this app cannot read.");
     }

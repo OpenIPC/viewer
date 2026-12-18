@@ -57,9 +57,10 @@ public sealed class MainActivity : AvaloniaMainActivity
         (OpenIPC.Viewer.App.App.Services?.GetService(typeof(Platform.AndroidScreenWakeLock)) as Platform.AndroidScreenWakeLock)
             ?.Attach(this);
 
-        // Pairing names the session after the device; "localhost" is what the machine name is here.
-        OpenIPC.Viewer.App.Services.StreqSignIn.DeviceName =
-            $"{Build.Manufacturer} {Build.Model}".Trim();
+        // Pairing and local camera sharing name this device; Environment.MachineName is "localhost" on Android.
+        var deviceName = ResolveDeviceName();
+        OpenIPC.Viewer.App.Services.StreqSignIn.DeviceName = deviceName;
+        OpenIPC.Viewer.App.Services.CameraTransferService.DeviceName = deviceName;
 
         // Started by a scanned pairing QR. A link arriving while the app already runs comes through
         // Avalonia's activation instead (App subscribes); offering the same link twice is harmless.
@@ -132,5 +133,45 @@ public sealed class MainActivity : AvaloniaMainActivity
             ?.Detach(this);
         Platform.TvSoftKeyboard.Uninstall(this);
         base.OnDestroy();
+    }
+
+    private string ResolveDeviceName()
+    {
+        var resolver = ContentResolver;
+        if (resolver is not null)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(25))
+            {
+                try
+                {
+                    var name = global::Android.Provider.Settings.Global.GetString(
+                        resolver, global::Android.Provider.Settings.Global.DeviceName);
+                    if (IsUsableDeviceName(name))
+                        return name!.Trim();
+                }
+                catch (Exception) { }
+            }
+
+            try
+            {
+                var btName = global::Android.Provider.Settings.Secure.GetString(resolver, "bluetooth_name");
+                if (IsUsableDeviceName(btName))
+                    return btName!.Trim();
+            }
+            catch (Exception) { }
+        }
+
+        var manufacturer = (Build.Manufacturer ?? "").Trim();
+        var model = (Build.Model ?? "").Trim();
+        if (manufacturer.Length > 0 && model.StartsWith(manufacturer, StringComparison.OrdinalIgnoreCase))
+            return model;
+        return $"{manufacturer} {model}".Trim();
+    }
+
+    private static bool IsUsableDeviceName(string? name)
+    {
+        var trimmed = name?.Trim();
+        return !string.IsNullOrEmpty(trimmed)
+            && !string.Equals(trimmed, "localhost", StringComparison.OrdinalIgnoreCase);
     }
 }
