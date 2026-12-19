@@ -14,7 +14,14 @@ internal static class Program
     {
         // Velopack install/update/uninstall hooks must run before anything else in Main.
         // No-op when running from a portable archive or debug output.
-        Velopack.VelopackApp.Build().Run();
+        // One AUMID for the process, the installer's shortcuts (vpk pack --aumid in build.yml) and
+        // toasts, so the taskbar groups the window with its shortcut and toasts carry our name/icon.
+        // Must equal WindowsToastNotifier.AppUserModelId (a literal here: that class is Windows-only).
+        var velopack = Velopack.VelopackApp.Build().SetAppUserModelId("OpenIPC.Viewer");
+        // Velopack only raises the uninstall hook on Windows, and marks it Windows-only (CA1416).
+        if (OperatingSystem.IsWindows())
+            velopack = velopack.OnBeforeUninstallFastCallback(_ => UrlSchemeRegistration.RemoveIfOwnedByThisExe());
+        velopack.Run();
 
         // One-time migration of Windows user data out of Velopack's install directory
         // (%LOCALAPPDATA%\OpenIPC.Viewer\ -> %LOCALAPPDATA%\OpenIPC\Viewer\). Runs

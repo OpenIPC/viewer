@@ -21,8 +21,9 @@ namespace OpenIPC.Viewer.Desktop.Notifications;
 // and icon: we register it under HKCU\Software\Classes\AppUserModelId (the same
 // mechanism the Windows App SDK uses for unpackaged apps). After the first toast
 // the app is listed in Settings → System → Notifications, where the user tunes
-// banners, sound, priority and Do Not Disturb. The process's own AUMID is left
-// alone so pinned taskbar shortcuts keep grouping with the window.
+// banners, sound, priority and Do Not Disturb. This class never sets the process
+// AUMID: Velopack does, to this same id, in Program.Main (and vpk pack --aumid puts
+// it on the installer's shortcuts), so taskbar shortcuts keep grouping with the window.
 //
 // All WinRT work runs on one dedicated MTA thread: it owns the COM init and the
 // cached notifier, and keeps the UI thread out of it.
