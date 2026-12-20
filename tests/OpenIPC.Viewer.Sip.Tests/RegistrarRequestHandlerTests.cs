@@ -142,14 +142,15 @@ public class RegistrarRequestHandlerTests : IDisposable
     }
 
     [Fact]
-    public void AnInviteIsAnsweredHonestlyUntilCallsExist()
+    public void NonRegistrarMethodsReturnNotImplemented()
     {
-        var request = Parse($"INVITE sip:101@{Realm} SIP/2.0", "101", contact: null, expires: null, auth: null);
+        // Call methods (INVITE/ACK/BYE/CANCEL) are routed to CallManager by
+        // SipGatewayService; anything else reaching the registrar gets 501.
+        var request = Parse($"MESSAGE sip:101@{Realm} SIP/2.0", "101", contact: null, expires: null, auth: null);
 
         var response = _handler.Handle(request, Remote);
 
-        // 480, not 501: the number is real, there is just nobody to pick up yet.
-        Assert.Equal(SIPResponseStatusCodesEnum.TemporarilyUnavailable, response.Status);
+        Assert.Equal(SIPResponseStatusCodesEnum.NotImplemented, response.Status);
     }
 
     private string ChallengeNonce(string number) =>

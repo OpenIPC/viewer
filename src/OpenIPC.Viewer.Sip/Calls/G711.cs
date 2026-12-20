@@ -40,46 +40,36 @@ public static class G711
     public static byte LinearToALaw(short sample)
     {
         var sign = (sample & 0x8000) != 0 ? 0x00 : 0x80;
-        if (sign == 0x00)
+        var magnitude = sign == 0x00 ? -sample : sample;
+
+        if (magnitude > Clip)
         {
-            sample = (short)-sample;
+            magnitude = Clip;
         }
 
-        if (sample > Clip)
+        if (magnitude >= 256)
         {
-            sample = Clip;
-        }
-
-        int exponent;
-        int mantissa;
-
-        if (sample >= 256)
-        {
-            exponent = SegmentIndex(sample);
-            mantissa = (sample >> (exponent + 3)) & 0x0F;
+            var exponent = SegmentIndex(magnitude);
+            var mantissa = (magnitude >> (exponent + 3)) & 0x0F;
             return (byte)((sign | (exponent << 4) | mantissa) ^ 0x55);
         }
 
-        mantissa = sample >> 4;
-        return (byte)((sign | mantissa) ^ 0x55);
+        return (byte)((sign | (magnitude >> 4)) ^ 0x55);
     }
 
     public static byte LinearToULaw(short sample)
     {
         var sign = (sample >> 8) & 0x80;
-        if (sign != 0)
+        var magnitude = sign != 0 ? -sample : sample;
+
+        if (magnitude > Clip)
         {
-            sample = (short)-sample;
+            magnitude = Clip;
         }
 
-        if (sample > Clip)
-        {
-            sample = Clip;
-        }
-
-        sample = (short)(sample + Bias);
-        var exponent = SegmentIndex(sample);
-        var mantissa = (sample >> (exponent + 3)) & 0x0F;
+        magnitude += Bias;
+        var exponent = SegmentIndex(magnitude);
+        var mantissa = (magnitude >> (exponent + 3)) & 0x0F;
 
         return (byte)~(sign | (exponent << 4) | mantissa);
     }
@@ -88,12 +78,12 @@ public static class G711
 
     public static byte ULawToALaw(byte value) => LinearToALaw(ULawToLinear(value));
 
-    // Position of the highest set bit above the 7-bit floor — the "segment" of
+    // Position of the highest set bit above the 8-bit floor — the "segment" of
     // the piecewise-logarithmic curve the sample falls into.
     private static int SegmentIndex(int sample)
     {
         var segment = 0;
-        var value = sample >> 7;
+        var value = sample >> 8;
 
         while (value != 0 && segment < 7)
         {

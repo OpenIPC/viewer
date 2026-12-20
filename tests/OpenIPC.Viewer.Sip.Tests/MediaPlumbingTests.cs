@@ -82,7 +82,10 @@ public class MediaPlumbingTests
         for (var i = 0; i < 256; i++)
         {
             var code = (byte)i;
-            Assert.Equal(code, G711.LinearToULaw(G711.ULawToLinear(code)));
+            // G.711 µ-law has two zero codes (0x7F = -0 and 0xFF = +0); 16-bit
+            // linear PCM has only one zero, so -0 canonicalises to +0.
+            var expected = code == 0x7F ? (byte)0xFF : code;
+            Assert.Equal(expected, G711.LinearToULaw(G711.ULawToLinear(code)));
         }
     }
 

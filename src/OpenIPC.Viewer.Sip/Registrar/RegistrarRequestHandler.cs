@@ -63,7 +63,8 @@ public sealed class RegistrarRequestHandler
         {
             // Answer unknown numbers exactly like a wrong password: a challenge
             // first, then 403 on the retry. Otherwise the port enumerates the plan.
-            return AuthenticateOrChallenge(request, number, expectedHa1: null, out _)
+            _ = AuthenticateOrChallenge(request, number, expectedHa1: null, out var unknownOutcome);
+            return unknownOutcome is AuthOutcome.Invalid or AuthOutcome.LockedOut
                 ? Respond(request, SIPResponseStatusCodesEnum.Forbidden)
                 : Challenge(request);
         }
