@@ -15,6 +15,7 @@ public interface ILayoutRepository
     Task<LayoutId> AddAsync(string name, int gridSize, int sortOrder, CancellationToken ct);
     Task RenameAsync(LayoutId id, string name, CancellationToken ct);
     Task SetGridSizeAsync(LayoutId id, int gridSize, CancellationToken ct);
+    Task SetGridDimensionsAsync(LayoutId id, int columns, int rows, CancellationToken ct);
     Task RemoveAsync(LayoutId id, CancellationToken ct);
     // Persist tab order: SortOrder = index in the list.
     Task ReorderAsync(IReadOnlyList<LayoutId> orderedIds, CancellationToken ct);

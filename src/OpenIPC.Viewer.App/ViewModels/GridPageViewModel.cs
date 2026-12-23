@@ -75,14 +75,25 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     public bool CanDeleteLayout => Layouts.Count > 1;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Columns))]
-    [NotifyPropertyChangedFor(nameof(Rows))]
+    [NotifyPropertyChangedFor(nameof(LayoutSize))]
     [NotifyPropertyChangedFor(nameof(LayoutSizeLabel))]
-    private int _layoutSize = 2;
+    private int _columns = 2;
 
-    public int Columns => LayoutSize;
-    public int Rows => LayoutSize;
-    public string LayoutSizeLabel => $"{LayoutSize}×{LayoutSize}";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LayoutSize))]
+    [NotifyPropertyChangedFor(nameof(LayoutSizeLabel))]
+    private int _rows = 2;
+
+    // Representative side for the toolbar icon (1..5).
+    public int LayoutSize => Math.Max(Columns, Rows);
+    public string LayoutSizeLabel => $"{Columns}×{Rows}";
+
+    // Draft values for the custom Cols × Rows pickers inside the grid-size flyout.
+    [ObservableProperty]
+    private decimal? _customColumns = 2;
+
+    [ObservableProperty]
+    private decimal? _customRows = 2;
 
     // --- Multi-select + actions ----------------------------------------------
     // Global SSH actions surfaced in the action bar (camera-actions feature).
@@ -281,7 +292,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         if (target is null || (ActiveLayout is { } cur && cur.Id == target.Id)) return;
 
         ActiveLayout = target;
-        LayoutSize = target.GridSize;
+        SyncDimensionsFromLayout(target);
         CurrentPage = 0;
         await PersistActiveLayoutAsync(target.Id.Value).ConfigureAwait(true);
     }
@@ -297,45 +308,69 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         var activeId = _userSettings.Current.ActiveLayoutId;
         ActiveLayout = Layouts.FirstOrDefault(l => l.Id.Value == activeId) ?? Layouts.FirstOrDefault();
         if (ActiveLayout is { } a)
-        {
-            _suppressLayoutSize = true;
-            LayoutSize = a.GridSize;
-            _suppressLayoutSize = false;
-        }
+            SyncDimensionsFromLayout(a);
         CurrentPage = 0;
     }
 
-    // Grid size selector (1×1 … 8×8). A compact ComboBox instead of one button
-    // per size — eight buttons crowded the toolbar.
-    public int[] LayoutSizeOptions { get; } = new[] { 1, 2, 3, 4, 5, 6, 7, 8 };
-
-    // Set while LayoutSize is assigned reflectively (tab switch / initial load)
-    // so OnLayoutSizeChanged doesn't re-persist the size or double-refresh.
-    private bool _suppressLayoutSize;
-
-    partial void OnLayoutSizeChanged(int value)
+    private void SyncDimensionsFromLayout(GridLayout layout)
     {
-        if (_suppressLayoutSize) return;
-        if (value < 1 || value > 8) return;
-        _ = ApplyLayoutSizeAsync(value);
+        Columns = Math.Clamp(layout.Columns, 1, 8);
+        Rows = Math.Clamp(layout.Rows, 1, 8);
+        CustomColumns = Columns;
+        CustomRows = Rows;
     }
 
-    // The grid-size menu (tabs row). String parameter: XAML CommandParameter
+    // The grid-size flyout presets. String parameter: XAML CommandParameter
     // literals are strings, and an int parameter crashes the visual tree.
+    // Accepts either "N" (square N×N) or "CxR" / "C×R" (rectangular, e.g. "4x3").
     [RelayCommand]
     private void SetLayout(string size)
     {
-        if (int.TryParse(size, out var n) && n is >= 1 and <= 8)
-            LayoutSize = n;
+        if (TryParseGridDimensions(size, out var cols, out var rows))
+            _ = ApplyGridDimensionsAsync(cols, rows);
     }
 
-    private async Task ApplyLayoutSizeAsync(int n)
+    [RelayCommand]
+    private void ApplyCustomLayout()
     {
+        var cols = Math.Clamp((int)Math.Round(CustomColumns ?? Columns), 1, 8);
+        var rows = Math.Clamp((int)Math.Round(CustomRows ?? Rows), 1, 8);
+        _ = ApplyGridDimensionsAsync(cols, rows);
+    }
+
+    private static bool TryParseGridDimensions(string raw, out int cols, out int rows)
+    {
+        cols = rows = 0;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var sep = raw.IndexOfAny(new[] { 'x', 'X', '×' });
+        if (sep < 0)
+        {
+            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 8)
+            {
+                cols = rows = n;
+                return true;
+            }
+            return false;
+        }
+        return int.TryParse(raw.AsSpan(0, sep), NumberStyles.Integer, CultureInfo.InvariantCulture, out cols)
+            && int.TryParse(raw.AsSpan(sep + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out rows)
+            && cols is >= 1 and <= 8
+            && rows is >= 1 and <= 8;
+    }
+
+    private async Task ApplyGridDimensionsAsync(int cols, int rows)
+    {
+        cols = Math.Clamp(cols, 1, 8);
+        rows = Math.Clamp(rows, 1, 8);
+        Columns = cols;
+        Rows = rows;
+        CustomColumns = cols;
+        CustomRows = rows;
         CurrentPage = 0; // page size changed → repaginate from the first page
         if (ActiveLayout is { } a)
         {
-            await _layouts.SetGridSizeAsync(a.Id, n, CancellationToken.None).ConfigureAwait(true);
-            ActiveLayout = a with { GridSize = n };
+            await _layouts.SetGridDimensionsAsync(a.Id, cols, rows, CancellationToken.None).ConfigureAwait(true);
+            ActiveLayout = a with { GridSize = cols, GridRows = cols == rows ? null : rows };
             ReplaceLayoutInList(ActiveLayout);
         }
         await RefreshTilesAsync(CancellationToken.None).ConfigureAwait(true);
@@ -380,9 +415,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     {
         if (layout is null || (ActiveLayout is { } cur && cur.Id == layout.Id)) return;
         ActiveLayout = layout;
-        _suppressLayoutSize = true;
-        LayoutSize = layout.GridSize;
-        _suppressLayoutSize = false;
+        SyncDimensionsFromLayout(layout);
         CurrentPage = 0; // new layout → start at its first page
         await PersistActiveLayoutAsync(layout.Id.Value).ConfigureAwait(true);
         await RefreshTilesAsync(CancellationToken.None).ConfigureAwait(true);
@@ -644,7 +677,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         // ceiling. The lower wins, so a "max 4" user with a 3×3 grid sees 4 live
         // tiles and 5 empty placeholders (which still render via the Slots
         // padding below).
-        var pageSize = LayoutSize * LayoutSize;
+        var pageSize = Columns * Rows;
         var capacity = Math.Min(pageSize, Math.Max(1, _userSettings.MaxConcurrentGridSessions));
 
         // Full ordered membership of the active layout (Phase 19.1), mapped onto
@@ -757,7 +790,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
 
         // Slots fills the *visual* grid (always LayoutSize²), padding with
         // nulls when MaxConcurrentGridSessions is below the layout capacity.
-        var visualCapacity = LayoutSize * LayoutSize;
+        var visualCapacity = Columns * Rows;
         Slots.Clear();
         for (var i = 0; i < visualCapacity; i++)
             Slots.Add(i < Tiles.Count ? Tiles[i] : null);
@@ -791,7 +824,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     // the view (1×1 layout) and the user hasn't disabled the feature; otherwise
     // the substream keeps the multi-camera grid light.
     private StreamQuality DesiredQuality(Camera camera) =>
-        StreamQualityPolicy.Resolve(camera.StreamQualityOverride, _userSettings.Current.AutoSdHd, LayoutSize);
+        StreamQualityPolicy.Resolve(camera.StreamQualityOverride, _userSettings.Current.AutoSdHd, Columns * Rows);
 
     // Drag-reorder hook called from GridPage code-behind. Both indices are in
     // the *Tiles* collection (live cameras only — empty Slots placeholders are
@@ -806,7 +839,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         Tiles.Move(fromIndex, toIndex);
 
         // Re-pad Slots so visual order matches the new Tiles order.
-        var visualCapacity = LayoutSize * LayoutSize;
+        var visualCapacity = Columns * Rows;
         Slots.Clear();
         for (var i = 0; i < visualCapacity; i++)
             Slots.Add(i < Tiles.Count ? Tiles[i] : null);
@@ -884,7 +917,7 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     // gaps with null placeholders.
     private void RebuildSlots()
     {
-        var visualCapacity = LayoutSize * LayoutSize;
+        var visualCapacity = Columns * Rows;
         Slots.Clear();
         for (var i = 0; i < visualCapacity; i++)
             Slots.Add(i < Tiles.Count ? Tiles[i] : null);
