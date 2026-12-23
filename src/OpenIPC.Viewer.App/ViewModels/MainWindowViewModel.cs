@@ -233,14 +233,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
     public void Receive(NavigateRequestedMessage message) =>
         NavigateCommand.Execute(message.Target);
 
-    // Esc only exits (never enters) — a no-op elsewhere, so it won't swallow
-    // Escape from dialogs that aren't in kiosk.
+    // Esc unwinds one level: player fullscreen -> exit player fullscreen;
+    // single camera -> return to the origin page (staying in kiosk fullscreen
+    // if active, so Esc on a camera returns to the fullscreen grid, and a
+    // second Esc exits fullscreen); kiosk grid -> exit kiosk. No-op elsewhere.
     [RelayCommand]
     private void ExitKiosk()
     {
+        if (OverlayDialogPresenter.IsAnyOpen)
+            return;
         if (_playerFullscreen && CurrentPage is RecordingPlayerPageViewModel)
         {
             Receive(new SetPlayerFullscreenMessage(false));
+            return;
+        }
+        if (CurrentPage is SingleCameraPageViewModel)
+        {
+            Receive(new GoBackToLibraryMessage());
             return;
         }
         if (!KioskMode) return;
@@ -250,11 +259,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
 
     /// <summary>
     /// System Back (Android button / edge swipe, mouse back button) walks up one
-    /// level: the topmost sheet, then fullscreen, then the page a camera or
-    /// recording was opened from, then the page's own levels (a settings section
-    /// back to its list), then the More screen a page was picked on, then the
-    /// start page. False at the root, so the platform takes over (Android sends
-    /// the app to the background).
+    /// level: the topmost sheet, then player fullscreen, then the page a camera
+    /// or recording was opened from (keeping kiosk fullscreen intact when opened
+    /// from the fullscreen grid), then kiosk fullscreen, then the page's own
+    /// levels (a settings section back to its list), then the More screen a page
+    /// was picked on, then the start page. False at the root, so the platform
+    /// takes over (Android sends the app to the background).
     /// </summary>
     public bool TryGoBack()
     {
@@ -270,6 +280,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
             return true;
         }
 
+        if (CurrentPage is SingleCameraPageViewModel)
+        {
+            Receive(new GoBackToLibraryMessage());
+            return true;
+        }
+
         if (KioskMode)
         {
             KioskMode = false;
@@ -281,9 +297,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         {
             case RecordingPlayerPageViewModel:
                 Receive(new GoBackToRecordingsMessage());
-                return true;
-            case SingleCameraPageViewModel:
-                Receive(new GoBackToLibraryMessage());
                 return true;
             case IBackNavigable page when page.TryGoBack():
                 return true;

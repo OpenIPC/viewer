@@ -22,9 +22,9 @@ public sealed class SqliteLayoutRepository : ILayoutRepository
     {
         await using var conn = _factory.OpenConnection();
         var rows = await conn.QueryAsync<LayoutRow>(
-            "SELECT Id, Name, GridSize, SortOrder FROM Layouts ORDER BY SortOrder, Id;")
+            "SELECT Id, Name, GridSize, GridRows, SortOrder FROM Layouts ORDER BY SortOrder, Id;")
             .ConfigureAwait(false);
-        return rows.Select(r => new GridLayout(new LayoutId((int)r.Id), r.Name, r.GridSize, r.SortOrder)).ToList();
+        return rows.Select(r => new GridLayout(new LayoutId((int)r.Id), r.Name, r.GridSize, r.SortOrder, r.GridRows)).ToList();
     }
 
     public async Task<LayoutId> AddAsync(string name, int gridSize, int sortOrder, CancellationToken ct)
@@ -52,13 +52,17 @@ public sealed class SqliteLayoutRepository : ILayoutRepository
         if (affected == 0) throw new InvalidOperationException($"Layout {id} not found");
     }
 
-    public async Task SetGridSizeAsync(LayoutId id, int gridSize, CancellationToken ct)
+    public Task SetGridSizeAsync(LayoutId id, int gridSize, CancellationToken ct) =>
+        SetGridDimensionsAsync(id, gridSize, gridSize, ct);
+
+    public async Task SetGridDimensionsAsync(LayoutId id, int columns, int rows, CancellationToken ct)
     {
+        int? gridRows = rows == columns ? null : rows;
         await using var conn = _factory.OpenConnection();
         await using var tx = await conn.BeginTransactionAsync(ct).ConfigureAwait(false);
         await conn.ExecuteAsync(
-            "UPDATE Layouts SET GridSize = @gridSize WHERE Id = @id;",
-            new { id = id.Value, gridSize }, transaction: tx).ConfigureAwait(false);
+            "UPDATE Layouts SET GridSize = @columns, GridRows = @gridRows WHERE Id = @id;",
+            new { id = id.Value, columns, gridRows }, transaction: tx).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
@@ -144,6 +148,7 @@ public sealed class SqliteLayoutRepository : ILayoutRepository
         public long Id { get; init; }
         public string Name { get; init; } = default!;
         public int GridSize { get; init; }
+        public int? GridRows { get; init; }
         public int SortOrder { get; init; }
     }
 }

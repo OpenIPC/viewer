@@ -95,6 +95,24 @@ public sealed class SqliteLayoutRepositoryTests : IAsyncLifetime, IDisposable
         Assert.Single(await _repo.GetAllAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task SetGridDimensions_RoundTripsRectangularAndSquare()
+    {
+        var def = (await _repo.GetAllAsync(CancellationToken.None))[0];
+
+        await _repo.SetGridDimensionsAsync(def.Id, 4, 3, CancellationToken.None);
+        var rect = (await _repo.GetAllAsync(CancellationToken.None))[0];
+        Assert.Equal(4, rect.Columns);
+        Assert.Equal(3, rect.Rows);
+        Assert.Equal(3, rect.GridRows);
+
+        await _repo.SetGridDimensionsAsync(def.Id, 2, 2, CancellationToken.None);
+        var square = (await _repo.GetAllAsync(CancellationToken.None))[0];
+        Assert.Equal(2, square.Columns);
+        Assert.Equal(2, square.Rows);
+        Assert.Null(square.GridRows);
+    }
+
     private static Camera Cam(string name) => new(
         CameraId.New(), null, name, "10.0.0.5", null, 80,
         new Uri("rtsp://10.0.0.5/main"), null,

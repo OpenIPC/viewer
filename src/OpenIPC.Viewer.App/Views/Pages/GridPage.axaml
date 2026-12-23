@@ -216,8 +216,9 @@
       </ScrollViewer>
 
       <!-- Grid size of the active layout: one button showing the current shape,
-           the full 1×1…8×8 choice in its menu. -->
-      <Button Grid.Column="1"
+           square + widescreen presets and custom Cols × Rows pickers in its flyout. -->
+      <Button x:Name="GridSizeButton"
+              Grid.Column="1"
               Margin="8,0,0,0" MinHeight="32" Padding="10,0" CornerRadius="6"
               Background="{StaticResource Bg2Brush}"
               BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
@@ -230,56 +231,90 @@
                 Stroke="{StaticResource TextSecondaryBrush}" Width="10" VerticalAlignment="Center" />
         </StackPanel>
         <Button.Flyout>
-          <MenuFlyout Placement="BottomEdgeAlignedRight">
-            <MenuItem Header="1×1" Command="{Binding SetLayoutCommand}" CommandParameter="1">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid1}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=1}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="2×2" Command="{Binding SetLayoutCommand}" CommandParameter="2">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid2}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=2}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="3×3" Command="{Binding SetLayoutCommand}" CommandParameter="3">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid3}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=3}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="4×4" Command="{Binding SetLayoutCommand}" CommandParameter="4">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid4}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=4}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="5×5" Command="{Binding SetLayoutCommand}" CommandParameter="5">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=5}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="6×6" Command="{Binding SetLayoutCommand}" CommandParameter="6">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=6}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="7×7" Command="{Binding SetLayoutCommand}" CommandParameter="7">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=7}" />
-              </MenuItem.Icon>
-            </MenuItem>
-            <MenuItem Header="8×8" Command="{Binding SetLayoutCommand}" CommandParameter="8">
-              <MenuItem.Icon>
-                <Path Classes="lucide" Data="{StaticResource IconGrid5}" Width="14" Height="14"
-                      Stroke="{Binding LayoutSize, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=8}" />
-              </MenuItem.Icon>
-            </MenuItem>
-          </MenuFlyout>
+          <Flyout Placement="BottomEdgeAlignedRight">
+            <StackPanel Spacing="10" Width="248">
+              <!-- Square & widescreen presets -->
+              <UniformGrid Columns="4" RowSpacing="6" ColumnSpacing="6">
+                <Button Content="1×1" Command="{Binding SetLayoutCommand}" CommandParameter="1x1" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=1×1}" />
+                <Button Content="2×2" Command="{Binding SetLayoutCommand}" CommandParameter="2x2" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=2×2}" />
+                <Button Content="3×3" Command="{Binding SetLayoutCommand}" CommandParameter="3x3" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=3×3}" />
+                <Button Content="4×4" Command="{Binding SetLayoutCommand}" CommandParameter="4x4" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=4×4}" />
+                <Button Content="5×5" Command="{Binding SetLayoutCommand}" CommandParameter="5x5" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=5×5}" />
+                <Button Content="6×6" Command="{Binding SetLayoutCommand}" CommandParameter="6x6" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=6×6}" />
+                <Button Content="7×7" Command="{Binding SetLayoutCommand}" CommandParameter="7x7" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=7×7}" />
+                <Button Content="8×8" Command="{Binding SetLayoutCommand}" CommandParameter="8x8" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=8×8}" />
+                <Button Content="2×1" Command="{Binding SetLayoutCommand}" CommandParameter="2x1" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=2×1}" />
+                <Button Content="3×2" Command="{Binding SetLayoutCommand}" CommandParameter="3x2" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=3×2}" />
+                <Button Content="4×2" Command="{Binding SetLayoutCommand}" CommandParameter="4x2" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=4×2}" />
+                <Button Content="4×3" Command="{Binding SetLayoutCommand}" CommandParameter="4x3" Click="OnGridPresetClick"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="6,6" CornerRadius="6"
+                        Foreground="{StaticResource TextPrimaryBrush}" BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                        Background="{Binding LayoutSizeLabel, Converter={x:Static conv:GridSizeBrushConverter.Instance}, ConverterParameter=4×3}" />
+              </UniformGrid>
+
+              <Border Height="1" Background="{StaticResource BorderWeakBrush}" />
+
+              <!-- Custom Columns × Rows -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding [Grid.CustomSize], Source={x:Static svc:Localizer.Instance}}"
+                           FontSize="{StaticResource FontSizeXs}"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <Grid ColumnDefinitions="*,Auto,*,Auto">
+                  <NumericUpDown Grid.Column="0"
+                                 Value="{Binding CustomColumns, Mode=TwoWay}"
+                                 Minimum="1" Maximum="8" Increment="1" FormatString="0"
+                                 ToolTip.Tip="{Binding [Grid.Tooltip.Columns], Source={x:Static svc:Localizer.Instance}}" />
+                  <TextBlock Grid.Column="1" Text="×" Margin="6,0"
+                             VerticalAlignment="Center"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                  <NumericUpDown Grid.Column="2"
+                                 Value="{Binding CustomRows, Mode=TwoWay}"
+                                 Minimum="1" Maximum="8" Increment="1" FormatString="0"
+                                 ToolTip.Tip="{Binding [Grid.Tooltip.Rows], Source={x:Static svc:Localizer.Instance}}" />
+                  <Button Grid.Column="3" Margin="6,0,0,0"
+                          Content="{Binding [Grid.CustomApply], Source={x:Static svc:Localizer.Instance}}"
+                          Command="{Binding ApplyCustomLayoutCommand}"
+                          Click="OnGridPresetClick"
+                          Padding="10,6" CornerRadius="6"
+                          Background="{StaticResource AccentBrush}"
+                          Foreground="White" />
+                </Grid>
+              </StackPanel>
+            </StackPanel>
+          </Flyout>
         </Button.Flyout>
       </Button>
     </Grid>

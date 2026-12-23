@@ -47,7 +47,7 @@ public sealed class SqliteConfigBackupService : IConfigBackupService
         foreach (var l in layouts)
         {
             var tiles = await _layouts.GetTilesAsync(l.Id, ct).ConfigureAwait(false);
-            layoutDtos.Add(new LayoutDto(l.Name, l.GridSize, l.SortOrder, tiles.Select(t => t.Value.ToString()).ToList()));
+            layoutDtos.Add(new LayoutDto(l.Name, l.GridSize, l.SortOrder, tiles.Select(t => t.Value.ToString()).ToList(), l.GridRows));
         }
 
         // Optional encrypted credentials. One salt per file; each camera's
@@ -177,16 +177,19 @@ public sealed class SqliteConfigBackupService : IConfigBackupService
         foreach (var l in root.Layouts)
         {
             LayoutId layoutId;
+            var targetRows = l.GridRows is > 0 ? l.GridRows.Value : l.GridSize;
             if (byName.TryGetValue(l.Name, out var match))
             {
                 layoutId = match.Id;
-                if (match.GridSize != l.GridSize)
-                    await _layouts.SetGridSizeAsync(layoutId, l.GridSize, ct).ConfigureAwait(false);
+                if (match.Columns != l.GridSize || match.Rows != targetRows)
+                    await _layouts.SetGridDimensionsAsync(layoutId, l.GridSize, targetRows, ct).ConfigureAwait(false);
             }
             else
             {
                 layoutId = await _layouts.AddAsync(l.Name, l.GridSize, l.SortOrder, ct).ConfigureAwait(false);
-                byName[l.Name] = new GridLayout(layoutId, l.Name, l.GridSize, l.SortOrder);
+                if (targetRows != l.GridSize)
+                    await _layouts.SetGridDimensionsAsync(layoutId, l.GridSize, targetRows, ct).ConfigureAwait(false);
+                byName[l.Name] = new GridLayout(layoutId, l.Name, l.GridSize, l.SortOrder, l.GridRows);
             }
             var tileIds = l.Tiles
                 .Select(s => Guid.TryParse(s, out var g) ? new CameraId(g) : (CameraId?)null)
@@ -266,6 +269,8 @@ public sealed class SqliteConfigBackupService : IConfigBackupService
             foreach (var l in root.Layouts)
             {
                 var newId = await _layouts.AddAsync(l.Name, l.GridSize, l.SortOrder, ct).ConfigureAwait(false);
+                if (l.GridRows is > 0 && l.GridRows.Value != l.GridSize)
+                    await _layouts.SetGridDimensionsAsync(newId, l.GridSize, l.GridRows.Value, ct).ConfigureAwait(false);
                 var tileIds = l.Tiles
                     .Select(s => Guid.TryParse(s, out var g) ? new CameraId(g) : (CameraId?)null)
                     .Where(c => c is { } cid && present.Contains(cid))
@@ -335,7 +340,7 @@ public sealed class SqliteConfigBackupService : IConfigBackupService
         int StreamQualityOverride, int? SshPort, bool HasAudioIn, bool HasAudioOut,
         string? EncCreds = null);
 
-    private sealed record LayoutDto(string Name, int GridSize, int SortOrder, List<string> Tiles);
+    private sealed record LayoutDto(string Name, int GridSize, int SortOrder, List<string> Tiles, int? GridRows = null);
 
     // The encrypted credential payload (AES-GCM plaintext). Short field names keep
     // the (already encrypted) blob compact.

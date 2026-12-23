@@ -17,9 +17,9 @@ namespace OpenIPC.Viewer.Web.Api;
 // may be absent (503). Deferred from Phase 20 §20.3 — the repo was already wired.
 public static class LayoutApi
 {
-    // Grid size is the side N of an NxN grid (N cells per row; N*N total), matching
-    // the desktop model. 1..5 → 1, 4, 9, 16, 25 cells. Anything else is coerced.
-    private static readonly int[] AllowedSizes = { 1, 2, 3, 4, 5 };
+    // Grid dimension bounds (1..8 per axis), matching the desktop model.
+    private static int NormalizeDimension(int? size, int fallback = 2) =>
+        size is >= 1 and <= 8 ? size.Value : fallback;
 
     public static void MapLayoutEndpoints(this WebApplication app)
     {
@@ -47,7 +47,10 @@ public static class LayoutApi
             if (string.IsNullOrEmpty(name))
                 return ApiHelpers.ValidationError("name is required");
 
-            var id = await repo.AddAsync(name, NormalizeSize(body!.GridSize), sortOrder: 0, ct);
+            var cols = NormalizeDimension(body!.GridSize);
+            var id = await repo.AddAsync(name, cols, sortOrder: 0, ct);
+            if (body.GridRows is { } gr)
+                await repo.SetGridDimensionsAsync(id, cols, NormalizeDimension(gr, cols), ct);
             ApiHelpers.Audit(ctx, "layout.create", id.Value);
             var created = (await repo.GetAllAsync(ct)).FirstOrDefault(x => x.Id == id);
             return Results.Created($"/api/v1/layouts/{id.Value}",
@@ -67,8 +70,15 @@ public static class LayoutApi
 
             if (!string.IsNullOrWhiteSpace(body?.Name))
                 await repo.RenameAsync(lid, body.Name.Trim(), ct);
-            if (body?.GridSize is { } gs)
-                await repo.SetGridSizeAsync(lid, NormalizeSize(gs), ct);
+            if (body?.GridSize is not null || body?.GridRows is not null)
+            {
+                var current = await FindAsync(repo, lid, ct);
+                var cols = NormalizeDimension(body.GridSize, current?.Columns ?? 2);
+                var rows = body.GridRows is not null
+                    ? NormalizeDimension(body.GridRows, cols)
+                    : (body.GridSize is not null ? cols : current?.Rows ?? cols);
+                await repo.SetGridDimensionsAsync(lid, cols, rows, ct);
+            }
 
             ApiHelpers.Audit(ctx, "layout.update", id);
             var updated = await FindAsync(repo, lid, ct);
@@ -127,17 +137,14 @@ public static class LayoutApi
     private static async System.Threading.Tasks.Task<GridLayout?> FindAsync(
         ILayoutRepository repo, LayoutId id, CancellationToken ct) =>
         (await repo.GetAllAsync(ct)).FirstOrDefault(x => x.Id == id);
-
-    private static int NormalizeSize(int? size) =>
-        size is { } s && Array.IndexOf(AllowedSizes, s) >= 0 ? s : 2;
 }
 
-public sealed record LayoutDto(int Id, string Name, int GridSize, int SortOrder, IReadOnlyList<string> Tiles)
+public sealed record LayoutDto(int Id, string Name, int GridSize, int GridRows, int SortOrder, IReadOnlyList<string> Tiles)
 {
     public static LayoutDto From(GridLayout l, IReadOnlyList<CameraId> tiles) =>
-        new(l.Id.Value, l.Name, l.GridSize, l.SortOrder, tiles.Select(c => c.Value.ToString()).ToList());
+        new(l.Id.Value, l.Name, l.Columns, l.Rows, l.SortOrder, tiles.Select(c => c.Value.ToString()).ToList());
 }
 
-public sealed record LayoutWriteRequest(string? Name, int? GridSize);
+public sealed record LayoutWriteRequest(string? Name, int? GridSize, int? GridRows = null);
 
 public sealed record LayoutTilesRequest(IReadOnlyList<string>? Cameras);

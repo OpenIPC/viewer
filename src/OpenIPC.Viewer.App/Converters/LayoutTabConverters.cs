@@ -34,18 +34,17 @@ public sealed class LayoutTabIsActiveConverter : IMultiValueConverter
            && self.Id == act.Id;
 }
 
-// Grid-size menu: value is the layout's current size, parameter the menu item's
-// size ("1".."5"). The current size's glyph is drawn in the accent colour.
+// Grid-size flyout presets: value is LayoutSizeLabel ("2×2", "4×3", …),
+// parameter is the preset label. The active preset gets the accent fill.
 public sealed class GridSizeBrushConverter : IValueConverter
 {
     public static readonly GridSizeBrushConverter Instance = new();
 
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        var current = value is int n && parameter is string p
-                      && int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size)
-                      && n == size;
-        return ThemeResource.Brush(current ? "AccentBrush" : "TextSecondaryBrush");
+        var current = value is string label && parameter is string p
+                      && string.Equals(label, p, StringComparison.Ordinal);
+        return ThemeResource.Brush(current ? "AccentBrush" : "Bg2Brush");
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

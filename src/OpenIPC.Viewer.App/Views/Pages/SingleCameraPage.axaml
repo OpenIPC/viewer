@@ -109,14 +109,30 @@
                                  ViewTransform="{Binding #ZoomHost.ViewTransform}"
                                  IsHitTestVisible="False" />
 
-      <!-- Top-left LIVE badge -->
-      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
-              Background="{StaticResource DangerBrush}"
-              CornerRadius="3"
-              Padding="6,2"
-              IsVisible="{Binding Session, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <TextBlock Text="LIVE" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="White" />
-      </Border>
+      <!-- Top-left: floating Back button (fullscreen only, when the page header
+           is hidden) + LIVE badge. Fits above ZoomOverlay (Margin top 40). -->
+      <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+                  Orientation="Horizontal" Spacing="8">
+        <Button Content="{Binding [Common.Back], Source={x:Static svc:Localizer.Instance}}"
+                Command="{Binding BackCommand}"
+                IsVisible="{Binding IsFullscreen}"
+                Background="#90000000"
+                BorderBrush="#40FFFFFF"
+                BorderThickness="1"
+                Foreground="White"
+                CornerRadius="6"
+                Padding="10,4"
+                FontSize="12"
+                Cursor="Hand"
+                ToolTip.Tip="{Binding [CameraPage.Tooltip.Back], Source={x:Static svc:Localizer.Instance}}" />
+        <Border Background="{StaticResource DangerBrush}"
+                CornerRadius="3"
+                Padding="6,2"
+                VerticalAlignment="Center"
+                IsVisible="{Binding Session, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <TextBlock Text="LIVE" FontFamily="{StaticResource FontMono}" FontSize="10" Foreground="White" />
+        </Border>
+      </StackPanel>
 
       <!-- Digital zoom chrome (minimap + level chip), under the LIVE badge. -->
       <controls:ZoomOverlay Host="{Binding #ZoomHost}" Video="{Binding #VideoView}"
