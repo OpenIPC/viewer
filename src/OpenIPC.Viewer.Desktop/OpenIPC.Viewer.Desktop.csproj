@@ -35,6 +35,7 @@
     <ProjectReference Include="..\OpenIPC.Viewer.Video\OpenIPC.Viewer.Video.csproj" />
     <ProjectReference Include="..\OpenIPC.Viewer.Devices\OpenIPC.Viewer.Devices.csproj" />
     <ProjectReference Include="..\OpenIPC.Viewer.Web\OpenIPC.Viewer.Web.csproj" />
+    <ProjectReference Include="..\OpenIPC.Viewer.Plugins.Hosting\OpenIPC.Viewer.Plugins.Hosting.csproj" />
   </ItemGroup>
 
   <ItemGroup>

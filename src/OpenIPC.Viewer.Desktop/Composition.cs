@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Reflection;
+using System.Threading;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -99,8 +101,18 @@ internal static class Composition
         // progress UI (Android does that bootstrap in MainApplication instead).
         services.AddSingleton<OpenIPC.Viewer.App.ViewModels.StartupViewModel>();
 
+        // Plugins (Phase 23). Discovery has to happen before the container is
+        // built — registering services is the whole point of the hook. Failures
+        // land in the load report, never in a crash.
+        var pluginHost = DiscoverPlugins(configuration, serilog);
+        pluginHost.ConfigureServices(services);
+
         var provider = services.BuildServiceProvider(validateScopes: true);
         HookUserSettingsToLogLevel(provider, levelSwitch);
+        // Background plugin work starts after the container exists. Synchronous
+        // by design: a plugin that hangs its Start should be visible as a slow
+        // startup, not as a service that silently never came up.
+        pluginHost.StartAsync(provider, CancellationToken.None).GetAwaiter().GetResult();
         // Eager resolve: the bridges subscribe in their ctors, so without this
         // they would never wire up (singletons are lazy).
         _ = provider.GetRequiredService<LiveStreamSettingsBridge>();
@@ -222,7 +234,42 @@ internal static class Composition
         return null;
     }
 
-    private static IConfiguration BuildConfiguration()
+    // Shared by the GUI head and --server-only: same directories, same gate, so
+    // a plugin behaves identically whichever way the app was started.
+    //
+    // The logger factory here is a small standalone one over the same Serilog
+    // sink rather than the container's: plugins are discovered before the
+    // container exists, and they keep this factory for their own logging, so it
+    // must outlive discovery (hence no dispose).
+    internal static OpenIPC.Viewer.Plugins.Hosting.PluginHost DiscoverPlugins(
+        IConfiguration configuration, Serilog.ILogger serilog)
+    {
+        var loggerFactory = LoggerFactory.Create(b =>
+        {
+            b.ClearProviders();
+            b.AddSerilog(serilog, dispose: false);
+        });
+
+        // Opt out entirely with "Plugins": { "Enabled": false } — an install
+        // that never wants foreign code in-process says so once.
+        var enabled = !string.Equals(configuration["Plugins:Enabled"], "false", StringComparison.OrdinalIgnoreCase);
+
+        var options = OpenIPC.Viewer.Plugins.Hosting.PluginHostOptions.Default(
+            AppPaths.AppDataDir.FullName, HostVersion(), enabled);
+
+        return OpenIPC.Viewer.Plugins.Hosting.PluginHost.Discover(options, configuration, loggerFactory);
+    }
+
+    // Same string the About page shows (git tag via Directory.Build.targets),
+    // used for the manifest's minHostVersion gate.
+    private static string HostVersion() =>
+        System.Reflection.Assembly.GetEntryAssembly()
+            ?.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion?.Split('+')[0]
+        ?? System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString()
+        ?? string.Empty;
+
+    internal static IConfiguration BuildConfiguration()
     {
         var baseDir = AppContext.BaseDirectory;
         var userOverride = Path.Combine(AppPaths.AppDataDir.FullName, "appsettings.json");
@@ -234,7 +281,7 @@ internal static class Composition
             .Build();
     }
 
-    private static Serilog.ILogger BuildSerilog(IConfiguration configuration, Serilog.Core.LoggingLevelSwitch levelSwitch)
+    internal static Serilog.ILogger BuildSerilog(IConfiguration configuration, Serilog.Core.LoggingLevelSwitch levelSwitch)
     {
         var logFile = Path.Combine(AppPaths.LogsDir.FullName, "openipc-viewer-.log");
 

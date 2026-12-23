@@ -1,0 +1,10 @@
+{
+  "id": "openipc.sip",
+  "name": "SIP Gateway",
+  "version": "0.1.0",
+  "entryAssembly": "OpenIPC.Viewer.Sip.dll",
+  "description": "Phone numbers for cameras: call a camera, or let a camera call you.",
+  "author": "OpenIPC",
+  "minHostVersion": "0.3.0",
+  "enabledByDefault": false
+}
