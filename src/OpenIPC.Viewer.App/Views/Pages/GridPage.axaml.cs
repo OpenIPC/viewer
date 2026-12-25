@@ -201,8 +201,11 @@ public sealed partial class GridPage : UserControl
     }
 
     // Close the grid-size flyout after picking a preset or clicking Apply.
+    // Defer via Dispatcher.UIThread.Post: Avalonia's Button.OnClick raises Click
+    // before executing Command, and hiding the flyout synchronously detaches the
+    // button from the tree and clears its DataContext/Command before it can run.
     private void OnGridPresetClick(object? sender, RoutedEventArgs e)
-        => GridSizeButton.Flyout?.Hide();
+        => Avalonia.Threading.Dispatcher.UIThread.Post(() => GridSizeButton.Flyout?.Hide());
 
     // Enter the desktop kiosk fullscreen (Phase 20). MainWindowViewModel owns
     // the state; F11/Esc toggle it too. Exit chrome stays hidden by design —

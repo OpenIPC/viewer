@@ -367,13 +367,20 @@ public sealed partial class GridPageViewModel : ViewModelBase,
         CustomColumns = cols;
         CustomRows = rows;
         CurrentPage = 0; // page size changed → repaginate from the first page
-        if (ActiveLayout is { } a)
+        try
         {
-            await _layouts.SetGridDimensionsAsync(a.Id, cols, rows, CancellationToken.None).ConfigureAwait(true);
-            ActiveLayout = a with { GridSize = cols, GridRows = cols == rows ? null : rows };
-            ReplaceLayoutInList(ActiveLayout);
+            if (ActiveLayout is { } a)
+            {
+                await _layouts.SetGridDimensionsAsync(a.Id, cols, rows, CancellationToken.None).ConfigureAwait(true);
+                ActiveLayout = a with { GridSize = cols, GridRows = cols == rows ? null : rows };
+                ReplaceLayoutInList(ActiveLayout);
+            }
+            await RefreshTilesAsync(CancellationToken.None).ConfigureAwait(true);
         }
-        await RefreshTilesAsync(CancellationToken.None).ConfigureAwait(true);
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Applying grid dimensions {Columns}x{Rows} failed", cols, rows);
+        }
     }
 
     // --- Pagination -------------------------------------------------------
