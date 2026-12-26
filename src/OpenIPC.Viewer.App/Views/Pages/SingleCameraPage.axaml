@@ -75,16 +75,32 @@
                      VerticalAlignment="Center" />
         </StackPanel>
       </StackPanel>
-      <ToggleButton Grid.Column="2"
-                    Classes="keep-awake"
-                    IsChecked="{Binding KeepScreenAwake, Mode=TwoWay}"
-                    VerticalAlignment="Center"
-                    Padding="10,6" CornerRadius="6"
-                    Background="{StaticResource Bg2Brush}"
-                    BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
-                    ToolTip.Tip="{Binding [Grid.Tooltip.KeepAwake], Source={x:Static svc:Localizer.Instance}}">
-        <Path Classes="lucide" Data="{StaticResource IconSun}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
-      </ToggleButton>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button IsVisible="{Binding Ui.IsAdvanced}"
+                Command="{Binding OpenWebInterfaceCommand}"
+                Padding="10,6" CornerRadius="6"
+                Background="{StaticResource Bg2Brush}"
+                BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                ToolTip.Tip="{Binding [Library.RowOpenWeb], Source={x:Static svc:Localizer.Instance}}">
+          <Path Classes="lucide" Data="{StaticResource IconGlobe}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
+        </Button>
+        <Button IsVisible="{Binding Ui.IsAdvanced}"
+                Command="{Binding OpenSshTerminalCommand}"
+                Padding="10,6" CornerRadius="6"
+                Background="{StaticResource Bg2Brush}"
+                BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                ToolTip.Tip="{Binding [Library.RowSsh], Source={x:Static svc:Localizer.Instance}}">
+          <Path Classes="lucide" Data="{StaticResource IconTerminalBox}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
+        </Button>
+        <ToggleButton Classes="keep-awake"
+                      IsChecked="{Binding KeepScreenAwake, Mode=TwoWay}"
+                      Padding="10,6" CornerRadius="6"
+                      Background="{StaticResource Bg2Brush}"
+                      BorderBrush="{StaticResource BorderMediumBrush}" BorderThickness="1"
+                      ToolTip.Tip="{Binding [Grid.Tooltip.KeepAwake], Source={x:Static svc:Localizer.Instance}}">
+          <Path Classes="lucide" Data="{StaticResource IconSun}" Stroke="{StaticResource TextPrimaryBrush}" Width="14" Height="14" />
+        </ToggleButton>
+      </StackPanel>
     </Grid>
 
     <!-- Video + overlays. ClipToBounds keeps zoomed frames inside this row.
