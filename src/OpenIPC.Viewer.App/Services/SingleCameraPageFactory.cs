@@ -37,6 +37,7 @@ public sealed class SingleCameraPageFactory
     private readonly OpenIPC.Viewer.Core.Nvr.INvrEventHub? _nvrEvents;
     private readonly OpenIPC.Viewer.Core.Streq.IStreqClient? _streq;
     private readonly OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? _enrollment;
+    private readonly SshTerminalFactory? _terminalFactory;
     private readonly ILoggerFactory _loggerFactory;
 
     public SingleCameraPageFactory(
@@ -65,11 +66,13 @@ public sealed class SingleCameraPageFactory
         ILoggerFactory loggerFactory,
         OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
         OpenIPC.Viewer.Core.Streq.IStreqClient? streq = null,
-        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null)
+        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null,
+        SshTerminalFactory? terminalFactory = null)
     {
         _nvrEvents = nvrEvents;
         _streq = streq;
         _enrollment = enrollment;
+        _terminalFactory = terminalFactory;
         _coordinator = coordinator;
         _directory = directory;
         _onvif = onvif;
@@ -109,5 +112,6 @@ public sealed class SingleCameraPageFactory
             _loggerFactory.CreateLogger<SingleCameraPageViewModel>(),
             _nvrEvents,
             _streq,
-            _enrollment);
+            _enrollment,
+            _terminalFactory);
 }

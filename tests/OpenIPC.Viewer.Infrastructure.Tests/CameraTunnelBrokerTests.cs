@@ -102,6 +102,23 @@ public sealed class CameraTunnelBrokerTests
         Assert.Null(overlay.LastTarget);
     }
 
+    [Fact]
+    public async Task OpenAsync_skips_wireguard_overlay_for_camex_nodes()
+    {
+        var camexNode = CameraNode with { Id = "node_camex1", Fabric = "Camex", OverlayIp = "10.81.21.2" };
+        var streq = new StubStreq(camexNode);
+        var overlay = new StubOverlay(isUp: true, result: new TunnelEndpoint("127.0.0.1", 49152));
+        await using var broker = new CameraTunnelBroker(
+            streq, new StubSecrets(), NullLogger<CameraTunnelBroker>.Instance, overlay);
+
+        var ep = await broker.OpenAsync("node_camex1", TunnelService.Onvif, CancellationToken.None);
+
+        Assert.NotNull(ep);
+        Assert.Equal("127.0.0.1", ep!.Host);
+        Assert.NotEqual(49152, ep.Port);
+        Assert.Null(overlay.LastTarget);
+    }
+
     private sealed class StubSecrets : ISecretsStore
     {
         public Task<string?> GetAsync(string key, CancellationToken ct) => Task.FromResult<string?>(null);

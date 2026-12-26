@@ -49,6 +49,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     private readonly OpenIPC.Viewer.Core.RemoteAccess.ICameraEndpoints _endpoints;
     private readonly OpenIPC.Viewer.Core.Streq.IStreqClient? _streq;
     private readonly OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? _enrollment;
+    private readonly Services.SshTerminalFactory? _terminalFactory;
     private readonly Services.ImageViewerFactory _viewerFactory;
     // The snapshot behind SnapshotPath, kept so "Open" can show it in the app's own viewer.
     private OpenIPC.Viewer.Core.Snapshots.Snapshot? _lastSnapshot;
@@ -335,12 +336,14 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
         ILogger<SingleCameraPageViewModel> logger,
         OpenIPC.Viewer.Core.Nvr.INvrEventHub? nvrEvents = null,
         OpenIPC.Viewer.Core.Streq.IStreqClient? streq = null,
-        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null)
+        OpenIPC.Viewer.Core.Streq.IRemoteAccessEnrollment? enrollment = null,
+        Services.SshTerminalFactory? terminalFactory = null)
     {
         Ui = uiMode;
         _nvrEvents = nvrEvents;
         _streq = streq;
         _enrollment = enrollment;
+        _terminalFactory = terminalFactory;
         _camera = camera;
         _actionRepo = actionRepo;
         _actionRunner = actionRunner;
@@ -2103,6 +2106,35 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     [RelayCommand]
     private void Back() =>
         WeakReferenceMessenger.Default.Send(new GoBackToLibraryMessage());
+
+    [RelayCommand]
+    private async Task OpenWebInterfaceAsync()
+    {
+        var url = _camera.WebInterfaceUrl;
+        try
+        {
+            var at = await _endpoints
+                .ResolveAsync(_camera, OpenIPC.Viewer.Core.RemoteAccess.TunnelService.Http, CancellationToken.None)
+                .ConfigureAwait(true);
+            url = at.Port == 80 ? $"http://{at.Host}" : $"http://{at.Host}:{at.Port}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation(ex, "No cloud route for {CameraId}; opening its LAN address.", _camera.Id);
+        }
+
+        if (!await _dialogs.OpenUrlAsync(url).ConfigureAwait(true))
+            _logger.LogWarning("Failed to open web interface for {CameraId} at {Url}", _camera.Id, url);
+    }
+
+    [RelayCommand]
+    private async Task OpenSshTerminalAsync()
+    {
+        if (_terminalFactory is null)
+            return;
+        var vm = _terminalFactory.Create(_camera);
+        await _dialogs.OpenSshTerminalAsync(vm).ConfigureAwait(true);
+    }
 
     public async ValueTask DisposeAsync()
     {

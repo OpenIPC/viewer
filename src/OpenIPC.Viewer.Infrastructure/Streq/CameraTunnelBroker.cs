@@ -65,10 +65,14 @@ public sealed class CameraTunnelBroker : ICameraTunnel, IAsyncDisposable
             return null;
         }
 
-        var (overlayIp, port) = target.Value;
+        var (overlayIp, port, fabric) = target.Value;
 
         // D3/D4: prefer direct userspace WireGuard overlay when up, falling back to the cloud WebSocket tunnel.
-        if (_overlay is { IsUp: true } && !string.IsNullOrWhiteSpace(overlayIp))
+        // Only WireGuard nodes are reachable over the viewer's WireGuard overlay — Camex and n3n live on
+        // separate fabrics (firewalled from wg0 on the hub) and must go through Streq.Tunnel instead.
+        var isWireguard = string.IsNullOrWhiteSpace(fabric)
+            || string.Equals(fabric, "Wireguard", StringComparison.OrdinalIgnoreCase);
+        if (isWireguard && _overlay is { IsUp: true } && !string.IsNullOrWhiteSpace(overlayIp))
         {
             try
             {
@@ -117,8 +121,8 @@ public sealed class CameraTunnelBroker : ICameraTunnel, IAsyncDisposable
         }
     }
 
-    /// <summary>The overlay IP and port the node says this service answers on, or null if not advertised.</summary>
-    private async Task<(string? OverlayIp, int Port)?> TargetOfAsync(string cloudNodeId, TunnelService service, CancellationToken ct)
+    /// <summary>The overlay IP, port, and fabric the node advertises for this service, or null if not advertised.</summary>
+    private async Task<(string? OverlayIp, int Port, string? Fabric)?> TargetOfAsync(string cloudNodeId, TunnelService service, CancellationToken ct)
     {
         try
         {
@@ -127,7 +131,7 @@ public sealed class CameraTunnelBroker : ICameraTunnel, IAsyncDisposable
             var port = node?.Capabilities?.Services
                 .FirstOrDefault(s => string.Equals(s.Kind, service.ToString(), StringComparison.OrdinalIgnoreCase))
                 ?.Port;
-            return port is { } p ? (node!.OverlayIp, p) : null;
+            return port is { } p ? (node!.OverlayIp, p, node.Fabric) : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
