@@ -43,4 +43,32 @@ internal static class UrlSchemeRegistration
             logger.LogWarning(ex, "Could not register the {Scheme}:// link handler", Scheme);
         }
     }
+
+    // Velopack uninstall hook: the last copy to start owns the handler, which may be a portable one,
+    // so remove it only while it still points at this (installed) exe. Runs before logging is set up
+    // and must never throw: a failure here would abort the uninstall.
+    public static void RemoveIfOwnedByThisExe()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe))
+            return;
+
+        try
+        {
+            using (var existing = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{Scheme}\shell\open\command"))
+            {
+                if (!string.Equals(existing?.GetValue(null) as string, $"\"{exe}\" \"%1\"", StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+
+            Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{Scheme}", throwOnMissingSubKey: false);
+        }
+        catch (Exception)
+        {
+            // Leaving a stale handler behind is harmless next to a failed uninstall.
+        }
+    }
 }

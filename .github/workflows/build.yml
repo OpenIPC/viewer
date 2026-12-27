@@ -214,6 +214,7 @@ jobs:
             '--packDir', 'publish/win-x64',
             '--mainExe', 'OpenIPC.Viewer.Desktop.exe',
             '--icon', 'src/OpenIPC.Viewer.Desktop/openipc.ico',
+            '--aumid', 'OpenIPC.Viewer',
             '--outputDir', 'velopack/win-x64'
           )
           if (-not [string]::IsNullOrWhiteSpace($env:WIN_SIGN_PARAMS)) {
