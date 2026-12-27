@@ -262,7 +262,28 @@ public sealed record StreqNodeEvent(
     bool HasSnapshot,
     bool HasClip = false,
     double? LevelDb = null,
-    double? ThresholdDb = null);
+    double? ThresholdDb = null,
+    string? ActionCode = null,
+    string? Description = null,
+    IReadOnlyList<string>? Plates = null);
+
+/// <summary>Request body for <c>POST /v1/nodes/{nodeId}/events/{eventId}/analyze</c>.</summary>
+public sealed record StreqVisionEventAnalyzeRequest(
+    string? Mode = null,
+    string? Language = null);
+
+/// <summary>One recognized license plate returned by cloud Vision AI (LPR).</summary>
+public sealed record StreqRecognizedPlate(
+    string RawText,
+    string NormalizedPlate);
+
+/// <summary>Response of <c>POST /v1/nodes/{nodeId}/events/{eventId}/analyze</c>.</summary>
+public sealed record StreqVisionAnalysisResponse(
+    string? Description,
+    IReadOnlyList<StreqRecognizedPlate>? Plates,
+    string Model,
+    long ElapsedMs,
+    int FrameCount);
 
 /// <summary>Body of <c>POST /v1/nodes/{id}/command</c> (e.g. NightModeOn, NightModeOff, EnableMotion, Restart, Reboot).</summary>
 public sealed record StreqNodeCommandRequest(string Command);

@@ -472,12 +472,16 @@
                           <TextBlock Text="{Binding PathBadge}" Foreground="White"
                                      FontFamily="{StaticResource FontMono}" FontSize="10" />
                         </Border>
-                        <Border Background="#90000000" CornerRadius="3" Padding="6,2"
+                        <Button Background="#90000000" CornerRadius="3" Padding="6,2"
+                                BorderThickness="0"
                                 HorizontalAlignment="Left"
-                                IsVisible="{Binding HasCloudLastEvent}">
+                                Cursor="Hand"
+                                IsVisible="{Binding HasCloudLastEvent}"
+                                Command="{Binding $parent[UserControl].((vm:GridPageViewModel)DataContext).OpenCloudEventsCommand}"
+                                CommandParameter="{Binding}">
                           <TextBlock Text="{Binding CloudLastEventBadge}" Foreground="White"
                                      FontFamily="{StaticResource FontMono}" FontSize="10" />
-                        </Border>
+                        </Button>
                       </StackPanel>
 
                       <!-- Bottom-center: object counter -->

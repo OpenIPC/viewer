@@ -982,6 +982,35 @@ public sealed partial class GridPageViewModel : ViewModelBase,
     }
 
     // CLOUD-56: populate each cloud-bound tile's last-event badge from a single GET /v1/nodes call.
+    [RelayCommand]
+    private async Task OpenCloudEventsAsync(CameraTileViewModel? tile)
+    {
+        if (tile is null || _streq is null || _enrollment is null)
+            return;
+        try
+        {
+            var nodeId = await _enrollment.GetBoundNodeIdAsync(tile.Camera.Id, CancellationToken.None).ConfigureAwait(true);
+            if (string.IsNullOrEmpty(nodeId))
+                return;
+
+            var alert = new OpenIPC.Viewer.Core.Streq.CloudAlert(
+                Type: OpenIPC.Viewer.Core.Streq.CloudAlert.DetectionType,
+                Title: tile.Name,
+                Body: tile.CloudLastEventBadge,
+                NodeId: nodeId,
+                NodeName: tile.Name,
+                At: DateTimeOffset.UtcNow);
+            var vm = new Dialogs.CloudAlertViewModel(
+                alert, _streq, _directory, _enrollment,
+                _loggerFactory.CreateLogger<Dialogs.CloudAlertViewModel>());
+            await _dialogs.ShowCloudAlertAsync(vm).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Opening cloud events dialog failed");
+        }
+    }
+
     private async Task RefreshCloudLastEventsAsync(CancellationToken ct)
     {
         if (_streq is null || _enrollment is null)

@@ -150,6 +150,17 @@ public interface IStreqClient
     Task<byte[]> GetEventClipAsync(string nodeId, string eventId, CancellationToken ct);
 
     /// <summary>
+    /// <c>POST /v1/nodes/{nodeId}/events/{eventId}/analyze</c> — runs cloud Vision AI (LPR + scene
+    /// description) on demand for an event's stored frames and persists the result.
+    /// </summary>
+    Task<StreqVisionAnalysisResponse> AnalyzeEventAsync(
+        string nodeId,
+        string eventId,
+        StreqVisionEventAnalyzeRequest? request,
+        CancellationToken ct) =>
+        throw new NotSupportedException("Cloud Vision AI analysis is not implemented by this client.");
+
+    /// <summary>
     /// <c>POST /v1/nodes/{nodeId}/command</c> — queues a one-shot node directive command
     /// (<c>NightModeOn</c>, <c>NightModeOff</c>, <c>EnableMotion</c>, <c>Restart</c>, <c>Reboot</c>).
     /// </summary>
