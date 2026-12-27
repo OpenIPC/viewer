@@ -68,6 +68,16 @@ public sealed partial class GridPage : UserControl
             vm.SwitchLayoutCommand.Execute(layout);
     }
 
+    private void OnCloudLastEventClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: CameraTileViewModel tile }
+            && DataContext is GridPageViewModel vm)
+        {
+            e.Handled = true;
+            vm.OpenCloudEventsCommand.Execute(tile);
+        }
+    }
+
     // Arm only — the drag begins in OnTabPointerMoved past the threshold so a
     // plain click still raises Tapped (→ SwitchLayoutCommand).
     private void OnTabPointerPressed(object? sender, PointerPressedEventArgs e)

@@ -477,8 +477,7 @@
                                 HorizontalAlignment="Left"
                                 Cursor="Hand"
                                 IsVisible="{Binding HasCloudLastEvent}"
-                                Command="{Binding $parent[UserControl].((vm:GridPageViewModel)DataContext).OpenCloudEventsCommand}"
-                                CommandParameter="{Binding}">
+                                Click="OnCloudLastEventClick">
                           <TextBlock Text="{Binding CloudLastEventBadge}" Foreground="White"
                                      FontFamily="{StaticResource FontMono}" FontSize="10" />
                         </Button>
