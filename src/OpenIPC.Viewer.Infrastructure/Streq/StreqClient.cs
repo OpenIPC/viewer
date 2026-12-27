@@ -185,6 +185,17 @@ public sealed class StreqClient : IStreqClient
         return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
     }
 
+    public Task<StreqVisionAnalysisResponse> AnalyzeEventAsync(
+        string nodeId,
+        string eventId,
+        StreqVisionEventAnalyzeRequest? request,
+        CancellationToken ct) =>
+        SendAsync<StreqVisionAnalysisResponse>(
+            HttpMethod.Post,
+            $"nodes/{Uri.EscapeDataString(nodeId)}/events/{Uri.EscapeDataString(eventId)}/analyze",
+            JsonContent.Create(request ?? new StreqVisionEventAnalyzeRequest(), options: WireJsonOptions),
+            ct);
+
     public async Task SendNodeCommandAsync(string nodeId, string command, CancellationToken ct)
     {
         using var resp = await SendRawAsync(

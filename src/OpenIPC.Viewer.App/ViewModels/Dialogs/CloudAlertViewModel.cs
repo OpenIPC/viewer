@@ -84,17 +84,33 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedClip))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedSnapshot))]
+    [NotifyPropertyChangedFor(nameof(SelectedDescription))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedDescription))]
+    [NotifyPropertyChangedFor(nameof(SelectedPlatesText))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedPlates))]
     [NotifyCanExecuteChangedFor(nameof(PlayClipCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AnalyzeEventCommand))]
     private CloudAlertEventRow? _selectedEvent;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PlayClipCommand))]
     private bool _isLoadingClip;
 
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AnalyzeEventCommand))]
+    private bool _isAnalyzing;
+
     [ObservableProperty] private string? _clipStatus;
 
     public bool HasSelectedClip => SelectedEvent?.HasClip == true;
+    public bool HasSelectedSnapshot => SelectedEvent?.HasSnapshot == true;
+    public string? SelectedDescription => SelectedEvent?.Description;
+    public bool HasSelectedDescription => !string.IsNullOrWhiteSpace(SelectedEvent?.Description);
+    public string? SelectedPlatesText => SelectedEvent?.PlatesText;
+    public bool HasSelectedPlates => !string.IsNullOrWhiteSpace(SelectedEvent?.PlatesText);
     private bool CanPlayClip() => HasSelectedClip && !IsLoadingClip;
+    private bool CanAnalyzeEvent() => HasSelectedSnapshot && !IsAnalyzing;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(OpenCameraCommand))]
@@ -163,6 +179,52 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand(CanExecute = nameof(CanAnalyzeEvent))]
+    private async Task AnalyzeEventAsync(CancellationToken ct)
+    {
+        if (SelectedEvent is not { HasSnapshot: true } row || string.IsNullOrEmpty(_alert.NodeId))
+            return;
+
+        IsAnalyzing = true;
+        ClipStatus = Localizer.Instance["CloudAlert.AnalyzingAi"];
+        try
+        {
+            var lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ru", StringComparison.OrdinalIgnoreCase)
+                ? "ru"
+                : "en";
+            var res = await _streq
+                .AnalyzeEventAsync(_alert.NodeId, row.Id, new StreqVisionEventAnalyzeRequest("all", lang), ct)
+                .ConfigureAwait(true);
+
+            var platesText = res.Plates is { Count: > 0 }
+                ? string.Join(", ", res.Plates.Select(p => p.NormalizedPlate).Distinct(StringComparer.Ordinal))
+                : row.PlatesText;
+            var updated = row with
+            {
+                Description = !string.IsNullOrWhiteSpace(res.Description) ? res.Description : row.Description,
+                PlatesText = platesText,
+            };
+            var idx = Events.IndexOf(row);
+            if (idx >= 0)
+                Events[idx] = updated;
+            SelectedEvent = updated;
+            ClipStatus = null;
+        }
+        catch (OperationCanceledException)
+        {
+            ClipStatus = null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation(ex, "Cloud AI analysis for event {EventId} unavailable", row.Id);
+            ClipStatus = Localizer.Instance["CloudAlert.AnalyzeFailed"];
+        }
+        finally
+        {
+            IsAnalyzing = false;
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(HasCamera))]
     private void OpenCamera()
     {
@@ -217,11 +279,15 @@ public sealed partial class CloudAlertViewModel : ViewModelBase
             foreach (var e in events.OrderByDescending(e => e.StartedAt))
             {
                 var isSound = string.Equals(e.Kind, "sound", StringComparison.OrdinalIgnoreCase);
+                var platesText = e.Plates is { Count: > 0 } ? string.Join(", ", e.Plates) : null;
                 Events.Add(new CloudAlertEventRow(
-                    e.Id, FormatTime(e.StartedAt), DescribeEvent(e), e.HasSnapshot, e.HasClip, isSound));
+                    e.Id, FormatTime(e.StartedAt), DescribeEvent(e), e.HasSnapshot, e.HasClip, isSound,
+                    e.Description, platesText));
             }
             if (!string.IsNullOrEmpty(_alert.NodeEventId))
                 SelectedEvent ??= Events.FirstOrDefault(r => string.Equals(r.Id, _alert.NodeEventId, StringComparison.Ordinal));
+            else if (Events.Count > 0)
+                SelectedEvent ??= Events[0];
             EventsMessage = Events.Count == 0 ? Localizer.Instance["CloudAlert.NoEvents"] : null;
         }
         catch (Exception ex) when (ex is StreqNotConfiguredException or StreqException { StatusCode: 401 })
@@ -353,4 +419,10 @@ public sealed record CloudAlertEventRow(
     string LabelsText,
     bool HasSnapshot,
     bool HasClip = false,
-    bool IsSound = false);
+    bool IsSound = false,
+    string? Description = null,
+    string? PlatesText = null)
+{
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
+    public bool HasPlates => !string.IsNullOrWhiteSpace(PlatesText);
+}

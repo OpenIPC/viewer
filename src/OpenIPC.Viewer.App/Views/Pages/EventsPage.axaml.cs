@@ -44,4 +44,14 @@ public sealed partial class EventsPage : UserControl
             Trace.WriteLine($"[EventsPage] OnLoaded failed: {ex}");
         }
     }
+
+    private void OnOpenCloudEventClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: EventEpisodeRow row }
+            && DataContext is EventsPageViewModel vm)
+        {
+            e.Handled = true;
+            vm.OpenCloudEventCommand.Execute(row);
+        }
+    }
 }

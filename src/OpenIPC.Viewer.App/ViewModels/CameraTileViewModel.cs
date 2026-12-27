@@ -132,7 +132,10 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
         var when = local.Date == DateTime.Today
             ? local.ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture)
             : local.ToString("d MMM HH:mm", System.Globalization.CultureInfo.CurrentCulture);
-        CloudLastEventBadge = $"{Dialogs.CloudAlertViewModel.DescribeEvent(ev)} · {when}";
+        var summary = Dialogs.CloudAlertViewModel.DescribeEvent(ev);
+        if (ev.Plates is { Count: > 0 })
+            summary += $" [{ev.Plates[0]}]";
+        CloudLastEventBadge = $"{summary} · {when}";
     }
 
     [ObservableProperty]

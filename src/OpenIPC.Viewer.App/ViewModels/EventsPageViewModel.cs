@@ -16,6 +16,7 @@ using OpenIPC.Viewer.Core.Entities;
 using OpenIPC.Viewer.Core.Events;
 using OpenIPC.Viewer.Core.Recording;
 using OpenIPC.Viewer.Core.Services;
+using OpenIPC.Viewer.Core.Streq;
 
 namespace OpenIPC.Viewer.App.ViewModels;
 
@@ -39,9 +40,14 @@ public sealed partial class EventsPageViewModel : ViewModelBase, IDisposable
     private readonly EventIngestionService _ingestion;
     private readonly ManualMotionEventSource _manualSource;
     private readonly CameraDirectoryService _cameras;
+    private readonly IStreqClient? _streq;
+    private readonly IRemoteAccessEnrollment? _enrollment;
+    private readonly IDialogService? _dialogs;
+    private readonly ILoggerFactory? _loggerFactory;
     private readonly ILogger<EventsPageViewModel> _logger;
 
     private readonly Dictionary<CameraId, string> _cameraNames = new();
+    private readonly Dictionary<OpenIPC.Viewer.Core.Events.EventId, CloudEventMeta> _cloudMeta = new();
     private readonly IDisposable _liveSub;
 
     // Newest first; the kind filter and episode folding slice it into PageItems.
@@ -169,7 +175,11 @@ public sealed partial class EventsPageViewModel : ViewModelBase, IDisposable
         EventIngestionService ingestion,
         ManualMotionEventSource manualSource,
         CameraDirectoryService cameras,
-        ILogger<EventsPageViewModel> logger)
+        ILogger<EventsPageViewModel> logger,
+        IStreqClient? streq = null,
+        IRemoteAccessEnrollment? enrollment = null,
+        IDialogService? dialogs = null,
+        ILoggerFactory? loggerFactory = null)
     {
         _repo = repo;
         _recordingRepo = recordingRepo;
@@ -177,6 +187,10 @@ public sealed partial class EventsPageViewModel : ViewModelBase, IDisposable
         _manualSource = manualSource;
         _cameras = cameras;
         _logger = logger;
+        _streq = streq;
+        _enrollment = enrollment;
+        _dialogs = dialogs;
+        _loggerFactory = loggerFactory;
 
         // Live updates: new events stream in as the ingestion service emits
         // them. Both new (open) and finalized events come through Events; we
@@ -214,14 +228,21 @@ public sealed partial class EventsPageViewModel : ViewModelBase, IDisposable
         IsLoading = true;
         try
         {
+            var sinceUtc = PeriodStartUtc();
             var events = await _repo.ListAsync(
                 cameraId: null,
                 kind: null,
-                since: PeriodStartUtc(),
+                since: sinceUtc,
                 limit: LoadLimit,
                 ct).ConfigureAwait(true);
             _events.Clear();
-            _events.AddRange(events.OrderByDescending(e => e.OccurredAt));
+            _cloudMeta.Clear();
+            _events.AddRange(events);
+
+            // Also pull cloud events (with AI descriptions & LPR plates) for cloud-bound cameras.
+            await AppendCloudEventsAsync(sinceUtc, ct).ConfigureAwait(true);
+
+            _events.Sort((a, b) => b.OccurredAt.CompareTo(a.OccurredAt));
 
             // Recordings back the "▶ play from here" action.
             var recordings = await _recordingRepo.ListAsync(cameraId: null, ct).ConfigureAwait(true);
@@ -328,7 +349,103 @@ public sealed partial class EventsPageViewModel : ViewModelBase, IDisposable
             var o = first.OccurredAt - recording.StartedAt - PlayLeadIn;
             offset = o > TimeSpan.Zero ? o : TimeSpan.Zero;
         }
-        return new EventEpisodeRow(episode, name, recording, offset);
+        var cloud = episode
+            .Select(e => _cloudMeta.TryGetValue(e.Id, out var m) ? m : null)
+            .FirstOrDefault(m => m is not null);
+        return new EventEpisodeRow(episode, name, recording, offset, cloud);
+    }
+
+    private async Task AppendCloudEventsAsync(DateTime? sinceUtc, CancellationToken ct)
+    {
+        if (_streq is null || _enrollment is null || _cameraNames.Count == 0)
+            return;
+
+        DateTimeOffset? from = sinceUtc.HasValue
+            ? new DateTimeOffset(DateTime.SpecifyKind(sinceUtc.Value, DateTimeKind.Utc))
+            : null;
+
+        var bound = new List<(CameraId CameraId, string NodeId)>();
+        foreach (var camId in _cameraNames.Keys)
+        {
+            var nodeId = await _enrollment.GetBoundNodeIdAsync(camId, ct).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(nodeId))
+                bound.Add((camId, nodeId));
+        }
+        if (bound.Count == 0)
+            return;
+
+        var tasks = bound.Select(async b =>
+        {
+            try
+            {
+                var list = await _streq.GetNodeEventsAsync(b.NodeId, from, ct).ConfigureAwait(false);
+                return (b.CameraId, b.NodeId, Events: list);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Cloud events fetch failed for node {NodeId}", b.NodeId);
+                return (b.CameraId, b.NodeId, Events: (IReadOnlyList<StreqNodeEvent>)Array.Empty<StreqNodeEvent>());
+            }
+        }).ToArray();
+
+        var results = await Task.WhenAll(tasks).ConfigureAwait(true);
+        foreach (var (camId, nodeId, list) in results)
+        {
+            foreach (var ce in list)
+            {
+                var evId = OpenIPC.Viewer.Core.Events.EventId.New();
+                var hasLabels = ce.Labels is { Count: > 0 };
+                var kind = hasLabels ? EventKind.Detection : EventKind.Motion;
+                var summary = hasLabels
+                    ? string.Join(", ", ce.Labels!.Select(l => $"{l} ×1"))
+                    : Dialogs.CloudAlertViewModel.DescribeEvent(ce);
+                var platesText = ce.Plates is { Count: > 0 } ? string.Join(", ", ce.Plates) : null;
+
+                _cloudMeta[evId] = new CloudEventMeta(
+                    nodeId,
+                    ce.Id,
+                    ce.Description,
+                    platesText,
+                    ce.HasSnapshot,
+                    ce.HasClip);
+
+                _events.Add(new CameraEvent(
+                    Id: evId,
+                    CameraId: camId,
+                    Kind: kind,
+                    Severity: EventSeverity.Info,
+                    OccurredAt: ce.StartedAt.UtcDateTime,
+                    EndedAt: ce.EndedAt?.UtcDateTime,
+                    Source: "cloud",
+                    Summary: summary));
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenCloudEventAsync(EventEpisodeRow? row)
+    {
+        if (row?.Cloud is not { } cloud || _streq is null || _enrollment is null || _dialogs is null)
+            return;
+        try
+        {
+            var alert = new CloudAlert(
+                Type: CloudAlert.DetectionType,
+                Title: row.CameraName,
+                Body: cloud.Description ?? row.Description,
+                NodeId: cloud.NodeId,
+                NodeName: row.CameraName,
+                NodeEventId: cloud.CloudEventId,
+                At: new DateTimeOffset(row.LatestLocal));
+            var logger = _loggerFactory?.CreateLogger<Dialogs.CloudAlertViewModel>()
+                ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<Dialogs.CloudAlertViewModel>.Instance;
+            var vm = new Dialogs.CloudAlertViewModel(alert, _streq, _cameras, _enrollment, logger);
+            await _dialogs.ShowCloudAlertAsync(vm).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Opening cloud event details failed");
+        }
     }
 
     // The camera's recording whose span covers the moment, if any.
@@ -458,10 +575,23 @@ public sealed class EventDayHeader
     public string Count { get; }
 }
 
+public sealed record CloudEventMeta(
+    string NodeId,
+    string CloudEventId,
+    string? Description,
+    string? PlatesText,
+    bool HasSnapshot,
+    bool HasClip);
+
 // One row: a single event, or a burst of same-camera same-kind events.
 public sealed class EventEpisodeRow
 {
-    public EventEpisodeRow(IReadOnlyList<CameraEvent> newestFirst, string cameraName, Recording? recording, TimeSpan? recordingOffset)
+    public EventEpisodeRow(
+        IReadOnlyList<CameraEvent> newestFirst,
+        string cameraName,
+        Recording? recording,
+        TimeSpan? recordingOffset,
+        CloudEventMeta? cloud = null)
     {
         var latest = newestFirst[0];
         var earliest = newestFirst[^1];
@@ -471,6 +601,7 @@ public sealed class EventEpisodeRow
         Count = newestFirst.Count;
         Recording = recording;
         RecordingOffset = recordingOffset;
+        Cloud = cloud;
         LatestLocal = latest.OccurredAt.ToLocalTime();
         var earliestLocal = earliest.OccurredAt.ToLocalTime();
         TimeLabel = Count == 1 || LatestLocal - earliestLocal < TimeSpan.FromMinutes(1)
@@ -496,6 +627,13 @@ public sealed class EventEpisodeRow
     public string Tooltip { get; }
     public Recording? Recording { get; }
     public TimeSpan? RecordingOffset { get; }
+    public CloudEventMeta? Cloud { get; }
+    public bool IsCloudEvent => Cloud is not null;
+    public string? CloudDescription => Cloud?.Description;
+    public bool HasCloudDescription => !string.IsNullOrWhiteSpace(Cloud?.Description);
+    public string? CloudPlatesText => Cloud?.PlatesText;
+    public bool HasCloudPlates => !string.IsNullOrWhiteSpace(Cloud?.PlatesText);
+    public bool HasCloudSnapshot => Cloud?.HasSnapshot == true;
 
     public bool IsDetection => Kind == EventKind.Detection;
     public bool IsMotion => Kind != EventKind.Detection;
