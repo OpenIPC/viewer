@@ -175,8 +175,9 @@
                     </Border>
                   </Panel>
 
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Classes="camera-link"
+                  <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                  <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Classes="camera-link" Margin="0,0,8,0"
                             Command="{Binding $parent[ItemsControl].((vm:EventsPageViewModel)DataContext).AddCameraFilterCommand}"
                             CommandParameter="{Binding}"
                             ToolTip.Tip="{Binding [Events.Tooltip.FilterCamera], Source={x:Static svc:Localizer.Instance}}">
@@ -186,9 +187,11 @@
                                IsVisible="{Binding !HasClasses}"
                                Foreground="{StaticResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis"
+                               Margin="0,0,8,0"
                                VerticalAlignment="Center" />
                     <!-- Detected classes as icon chips. -->
                     <ItemsControl ItemsSource="{Binding Classes}" IsVisible="{Binding HasClasses}"
+                                  Margin="0,0,6,0"
                                   VerticalAlignment="Center">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -213,6 +216,17 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <!-- Cloud LPR plate badge -->
+                    <Border IsVisible="{Binding HasCloudPlates}"
+                            Background="{StaticResource Bg3Brush}"
+                            BorderBrush="{StaticResource BorderMediumBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4" Padding="6,1" Margin="0,0,6,0"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding CloudPlatesText}"
+                                 FontFamily="{StaticResource FontMono}" FontSize="11" FontWeight="SemiBold"
+                                 Foreground="{StaticResource TextPrimaryBrush}" />
+                    </Border>
                     <Border IsVisible="{Binding IsBurst}"
                             Background="{StaticResource Bg3Brush}" CornerRadius="4" Padding="6,1"
                             VerticalAlignment="Center">
@@ -220,6 +234,12 @@
                                  FontFamily="{StaticResource FontMono}" FontSize="11"
                                  Foreground="{StaticResource TextSecondaryBrush}" />
                     </Border>
+                  </WrapPanel>
+                  <TextBlock Text="{Binding CloudDescription}"
+                             IsVisible="{Binding HasCloudDescription}"
+                             Foreground="{StaticResource TextSecondaryBrush}"
+                             FontSize="{StaticResource FontSizeSm}"
+                             TextWrapping="Wrap" />
                   </StackPanel>
 
                   <TextBlock Grid.Column="2" Text="{Binding TimeLabel}"
@@ -231,6 +251,14 @@
 
                   <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2" Margin="8,0,0,0"
                               HorizontalAlignment="Right">
+                    <Button Classes="row-icon"
+                            IsVisible="{Binding IsCloudEvent}"
+                            Click="OnOpenCloudEventClick"
+                            ToolTip.Tip="{Binding [CloudAlert.Recent], Source={x:Static svc:Localizer.Instance}}">
+                      <Path Classes="lucide" Data="{StaticResource IconImage}"
+                            Stroke="{StaticResource AccentHoverBrush}" Width="15" Height="15"
+                            VerticalAlignment="Center" />
+                    </Button>
                     <Button Classes="row-icon"
                             IsVisible="{Binding HasRecording}"
                             Command="{Binding $parent[ItemsControl].((vm:EventsPageViewModel)DataContext).PlayFromEventCommand}"
