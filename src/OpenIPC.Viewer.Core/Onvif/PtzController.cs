@@ -193,22 +193,49 @@ public sealed class PtzController : IAsyncDisposable
 
     private async Task PumpAsync(CancellationToken ct)
     {
+        var moved = false;
         while (!ct.IsCancellationRequested)
         {
             PtzVelocity v;
+            var shouldStop = false;
             lock (_gate)
             {
                 v = _current;
                 if (v.PanX == 0f && v.TiltY == 0f && v.Zoom == 0f)
                 {
-                    _pumpTask = null;
+                    if (!moved)
+                    {
+                        _pumpTask = null;
+                        break;
+                    }
+                    // Transition from moving -> deadzone: keep _pumpTask live while
+                    // Stop runs so any new drag queues behind it instead of racing.
+                    shouldStop = true;
+                }
+            }
+
+            if (shouldStop)
+            {
+                moved = false;
+                try
+                {
+                    await _client.StopPtzAsync(_endpoint, _profileToken, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
                     break;
                 }
+                catch
+                {
+                    // Camera may already be idle.
+                }
+                continue;
             }
 
             try
             {
                 await _client.ContinuousMoveAsync(_endpoint, _profileToken, v, MoveTimeout, ct).ConfigureAwait(false);
+                moved = true;
             }
             catch (OperationCanceledException)
             {

@@ -57,6 +57,13 @@ public sealed class SoapOnvifClient : IOnvifClient
     // first authed call, refreshed on an auth fault.
     private readonly ConcurrentDictionary<string, TimeSpan> _shiftByHost = new(StringComparer.OrdinalIgnoreCase);
 
+    // Tracks which ContinuousMove axes were last commanded non-zero per
+    // (host, port, profile). ONVIF leaves omitted axes moving, while cameras
+    // lacking an axis (e.g. pan/tilt-only) can fault on an explicit zero for it;
+    // remembering active axes lets us emit explicit zero only for an axis that
+    // actually needs to stop.
+    private readonly ConcurrentDictionary<string, (bool PanTilt, bool Zoom)> _activeContinuousAxes = new(StringComparer.OrdinalIgnoreCase);
+
     // Media/PTZ service URI per device endpoint, cached only once it has
     // answered a read-only call of its own service (see ResolveServiceAsync).
     private readonly ConcurrentDictionary<string, Uri> _serviceByDevice = new(StringComparer.OrdinalIgnoreCase);
@@ -217,13 +224,30 @@ public sealed class SoapOnvifClient : IOnvifClient
 
     // --- PTZ service --------------------------------------------------------
 
+    private static string AxisKey(OnvifEndpoint endpoint, string profileToken) =>
+        $"{endpoint.DeviceServiceUri}\u0000{profileToken}";
+
     public async Task ContinuousMoveAsync(OnvifEndpoint endpoint, string profileToken, PtzVelocity velocity, TimeSpan? timeout, CancellationToken ct)
     {
-        var panTilt = velocity.PanX != 0f || velocity.TiltY != 0f
+        var wantsPanTilt = velocity.PanX != 0f || velocity.TiltY != 0f;
+        var wantsZoom = velocity.Zoom != 0f;
+        if (!wantsPanTilt && !wantsZoom)
+        {
+            await StopPtzAsync(endpoint, profileToken, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var axisKey = AxisKey(endpoint, profileToken);
+        _activeContinuousAxes.TryGetValue(axisKey, out var prev);
+
+        // Include an axis when it is non-zero OR when it was previously moving
+        // (explicit zero stops it instead of leaving it drifting under ONVIF).
+        var panTilt = wantsPanTilt || prev.PanTilt
             ? $"<tt:PanTilt x=\"{Num(velocity.PanX)}\" y=\"{Num(velocity.TiltY)}\"/>"
             : "";
-        var zoom = velocity.Zoom != 0f ? $"<tt:Zoom x=\"{Num(velocity.Zoom)}\"/>" : "";
-        if (panTilt.Length == 0 && zoom.Length == 0) return;
+        var zoom = wantsZoom || prev.Zoom
+            ? $"<tt:Zoom x=\"{Num(velocity.Zoom)}\"/>"
+            : "";
 
         var ptz = await ResolveServiceAsync(endpoint, ServiceKind.Ptz, ct).ConfigureAwait(false);
         var timeoutXml = timeout is { } t
@@ -236,6 +260,7 @@ public sealed class SoapOnvifClient : IOnvifClient
             timeoutXml +
             "</tptz:ContinuousMove>";
         await CallAuthedAsync(ptz, endpoint, $"{Tptz}/ContinuousMove", reqBody, ct).ConfigureAwait(false);
+        _activeContinuousAxes[axisKey] = (wantsPanTilt, wantsZoom);
     }
 
     public async Task StopPtzAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct)
@@ -246,6 +271,7 @@ public sealed class SoapOnvifClient : IOnvifClient
             $"<tptz:ProfileToken>{Escape(profileToken)}</tptz:ProfileToken>" +
             "<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>true</tptz:Zoom></tptz:Stop>";
         await CallAuthedAsync(ptz, endpoint, $"{Tptz}/Stop", reqBody, ct).ConfigureAwait(false);
+        _activeContinuousAxes.TryRemove(AxisKey(endpoint, profileToken), out _);
     }
 
     public async Task<IReadOnlyList<PtzPreset>> GetPresetsAsync(OnvifEndpoint endpoint, string profileToken, CancellationToken ct)
@@ -859,7 +885,7 @@ public sealed class SoapOnvifClient : IOnvifClient
     private static string Num(float v) => v.ToString("0.0###", CultureInfo.InvariantCulture);
 
     private static string XmlConvertDuration(TimeSpan t) =>
-        System.Xml.XmlConvert.ToString(t);
+        $"PT{Math.Max(1, (int)Math.Ceiling(t.TotalSeconds))}S";
 
     private sealed class OnvifFaultException(string message) : Exception(message);
 }

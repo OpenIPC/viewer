@@ -112,6 +112,40 @@ public sealed class PtzControllerStepTests
         Assert.Equal(0, client.CapabilityReads);
     }
 
+    [Fact]
+    public async Task SetVelocity_ZeroThenDragThenDeadzone_StopsOnceAndRestartsCleanly()
+    {
+        var client = new RecordingClient();
+        await using var controller = Controller(client, Caps(contPanTilt: true));
+
+        // Center press (zero velocity) must not wedge the pump.
+        controller.SetVelocity(PtzVelocity.Zero);
+        controller.SetVelocity(new PtzVelocity(0.8f, 0f, 0f));
+
+        // Wait briefly for at least one ContinuousMove tick.
+        for (var i = 0; i < 40 && client.ContinuousMoves.Count == 0; i++)
+            await Task.Delay(20);
+        Assert.NotEmpty(client.ContinuousMoves);
+
+        // Entering the deadzone must send an explicit Stop without requiring pointer release.
+        controller.SetVelocity(PtzVelocity.Zero);
+        for (var i = 0; i < 40 && client.Stops == 0; i++)
+            await Task.Delay(25);
+        Assert.Equal(1, client.Stops);
+
+        // Staying centered must not send repeated Stops.
+        controller.SetVelocity(PtzVelocity.Zero);
+        await Task.Delay(120);
+        Assert.Equal(1, client.Stops);
+
+        // Dragging again must restart the pump cleanly.
+        var movesBefore = client.ContinuousMoves.Count;
+        controller.SetVelocity(new PtzVelocity(-0.5f, 0.2f, 0f));
+        for (var i = 0; i < 40 && client.ContinuousMoves.Count == movesBefore; i++)
+            await Task.Delay(20);
+        Assert.True(client.ContinuousMoves.Count > movesBefore);
+    }
+
     private sealed class RecordingClient : IOnvifClient
     {
         public List<PtzVelocity> RelativeMoves { get; } = new();

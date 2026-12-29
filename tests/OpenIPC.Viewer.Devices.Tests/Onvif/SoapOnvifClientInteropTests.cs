@@ -242,6 +242,68 @@ public sealed class SoapOnvifClientInteropTests
         Assert.Equal(1, camera.Requests.Count(r => r.Is("GetCapabilities")));
     }
 
+    [Fact]
+    public async Task ContinuousMove_OmitsUnusedAxes_ZerosPreviouslyActiveAxes_StopsOnZero_AndRoundsTimeout()
+    {
+        StubCamera? camera = null;
+        camera = StubCamera.Start(req =>
+        {
+            var at = $"http://127.0.0.1:{camera!.Port}";
+            if (req.Is("GetSystemDateAndTime"))
+                return (Envelope12("<tds:GetSystemDateAndTimeResponse xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\"/>"), 200);
+            if (req.Is("GetCapabilities"))
+                return (Envelope12(
+                    "<tds:GetCapabilitiesResponse xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\" xmlns:tt=\"http://www.onvif.org/ver10/schema\">" +
+                    $"<tds:Capabilities><tt:PTZ><tt:XAddr>{at}/onvif/ptz_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>"), 200);
+            if (req.Is("GetNodes"))
+                return (Envelope12("<tptz:GetNodesResponse xmlns:tptz=\"http://www.onvif.org/ver20/ptz/wsdl\"/>"), 200);
+            if (req.Is("ContinuousMove"))
+                return (Envelope12("<tptz:ContinuousMoveResponse xmlns:tptz=\"http://www.onvif.org/ver20/ptz/wsdl\"/>"), 200);
+            if (req.Is("<tptz:Stop"))
+                return (Envelope12("<tptz:StopResponse xmlns:tptz=\"http://www.onvif.org/ver20/ptz/wsdl\"/>"), 200);
+            return (string.Empty, 404);
+        });
+        using var _ = camera;
+
+        var client = NewClient();
+        var endpoint = camera.Endpoint(null);
+
+        // 1. Pan/tilt only with fractional 350ms timeout -> omits Zoom, rounds timeout to PT1S.
+        await client.ContinuousMoveAsync(endpoint, "Profile_1", new PtzVelocity(0.5f, 0f, 0f), TimeSpan.FromMilliseconds(350), CancellationToken.None);
+
+        // 2. Switch to Zoom only -> sends explicit zero PanTilt so pan stops, plus Zoom velocity.
+        await client.ContinuousMoveAsync(endpoint, "Profile_1", new PtzVelocity(0f, 0f, 0.4f), TimeSpan.FromMilliseconds(1200), CancellationToken.None);
+
+        // 3. Switch back to Pan/tilt -> sends explicit zero Zoom so zoom stops, plus PanTilt velocity.
+        await client.ContinuousMoveAsync(endpoint, "Profile_1", new PtzVelocity(-0.3f, 0.2f, 0f), null, CancellationToken.None);
+
+        // 4. All-zero move -> sends Stop instead of being silently dropped.
+        await client.ContinuousMoveAsync(endpoint, "Profile_1", PtzVelocity.Zero, null, CancellationToken.None);
+
+        // 5. After Stop, pan/tilt only again -> Zoom is no longer active so it is omitted again.
+        await client.ContinuousMoveAsync(endpoint, "Profile_1", new PtzVelocity(0.6f, 0f, 0f), null, CancellationToken.None);
+
+        var moves = camera.Requests.Where(r => r.Is("ContinuousMove")).ToList();
+        var stops = camera.Requests.Where(r => r.Is("<tptz:Stop")).ToList();
+
+        Assert.Equal(4, moves.Count);
+        Assert.Single(stops);
+
+        Assert.Contains("<tt:PanTilt x=\"0.5\" y=\"0.0\"/>", moves[0].Body);
+        Assert.DoesNotContain("<tt:Zoom", moves[0].Body);
+        Assert.Contains("<tptz:Timeout>PT1S</tptz:Timeout>", moves[0].Body);
+
+        Assert.Contains("<tt:PanTilt x=\"0.0\" y=\"0.0\"/>", moves[1].Body);
+        Assert.Contains("<tt:Zoom x=\"0.4\"/>", moves[1].Body);
+        Assert.Contains("<tptz:Timeout>PT2S</tptz:Timeout>", moves[1].Body);
+
+        Assert.Contains("<tt:PanTilt x=\"-0.3\" y=\"0.2\"/>", moves[2].Body);
+        Assert.Contains("<tt:Zoom x=\"0.0\"/>", moves[2].Body);
+
+        Assert.Contains("<tt:PanTilt x=\"0.6\" y=\"0.0\"/>", moves[3].Body);
+        Assert.DoesNotContain("<tt:Zoom", moves[3].Body);
+    }
+
     // --- helpers ------------------------------------------------------------
 
     // Verbatim layout from the A'Gold CAM-10 report: every section's XAddr is

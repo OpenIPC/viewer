@@ -53,7 +53,7 @@
   <ScrollViewer Name="PageScroll"
                 VerticalScrollBarVisibility="Disabled"
                 HorizontalScrollBarVisibility="Disabled">
-  <Grid Name="RootGrid" RowDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+  <Grid Name="RootGrid" RowDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
 
     <!-- Header. Hidden in landscape fullscreen — only the video row stays. -->
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,12"
@@ -964,7 +964,7 @@
 
     <!-- Cloud SD-card archive playback over Streq.Tunnel HTTP Range bridge (T11).
          Shown only when the cloud node advertises the Archive service. -->
-    <Border Grid.Row="4"
+    <Border Grid.Row="5"
             Background="{StaticResource Bg1Brush}"
             BorderBrush="{StaticResource BorderWeakBrush}"
             BorderThickness="1"
@@ -1008,7 +1008,7 @@
     <!-- Bottom bar. Hidden in landscape fullscreen. A WrapPanel so the transport
          controls flow onto extra lines on a phone instead of overflowing the
          6-column row off the right edge. -->
-    <WrapPanel Grid.Row="5" Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
+    <WrapPanel Grid.Row="6" Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
                Margin="0,12,0,0"
                IsVisible="{Binding !IsFullscreen}">
 
