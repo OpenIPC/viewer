@@ -212,7 +212,7 @@ jobs:
             '--packTitle', 'OpenIPC Viewer',
             '--packVersion', $env:VPK_VERSION,
             '--packDir', 'publish/win-x64',
-            '--mainExe', 'OpenIPC.Viewer.Desktop.exe',
+            '--mainExe', 'OpenIPC.Viewer.exe',
             '--icon', 'src/OpenIPC.Viewer.Desktop/openipc.ico',
             '--outputDir', 'velopack/win-x64'
           )
@@ -230,7 +230,7 @@ jobs:
             --packTitle "OpenIPC Viewer" \
             --packVersion "$VPK_VERSION" \
             --packDir publish/linux-x64 \
-            --mainExe OpenIPC.Viewer.Desktop \
+            --mainExe OpenIPC.Viewer \
             --icon src/OpenIPC.Viewer.App/Assets/openipc-logo.png \
             --outputDir velopack/linux-x64
 
@@ -252,7 +252,7 @@ jobs:
             --packTitle "OpenIPC Viewer" \
             --packVersion "$VPK_VERSION" \
             --packDir publish/osx-arm64 \
-            --mainExe OpenIPC.Viewer.Desktop \
+            --mainExe OpenIPC.Viewer \
             --outputDir velopack/osx-arm64 \
             "${SIGN_ARGS[@]}"
 

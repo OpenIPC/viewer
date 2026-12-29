@@ -48,13 +48,13 @@ OpenIPC-камерам по локальной сети. Без облака и 
    **Linux / macOS**
    ```bash
    export OPENIPC_WEB_ADMIN_PASSWORD='придумайте-надёжный'
-   ./OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+   ./OpenIPC.Viewer --server-only --lan --port 8787
    ```
 
    **Windows (PowerShell)**
    ```powershell
    $env:OPENIPC_WEB_ADMIN_PASSWORD = 'придумайте-надёжный'
-   .\OpenIPC.Viewer.Desktop.exe --server-only --lan --port 8787
+   .\OpenIPC.Viewer.exe --server-only --lan --port 8787
    ```
 
 4. **Откройте** `http://<ip-этой-машины>:8787` с любого устройства в сети и войдите
@@ -169,7 +169,7 @@ cameras.example.com {
 доверенными (иначе проверки Origin/CSRF отклонят проксированные запросы):
 
 ```bash
-./OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+./OpenIPC.Viewer --server-only --lan --port 8787
 # и задайте доверенные IP прокси — см. WebServerOptions.TrustedProxies
 ```
 
@@ -200,7 +200,7 @@ After=network.target
 
 [Service]
 Environment=OPENIPC_WEB_ADMIN_PASSWORD=придумайте-надёжный
-ExecStart=/opt/openipc-viewer/OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+ExecStart=/opt/openipc-viewer/OpenIPC.Viewer --server-only --lan --port 8787
 Restart=on-failure
 User=openipc
 
@@ -240,7 +240,7 @@ sudo systemctl enable --now openipc-web
 dotnet publish src/OpenIPC.Viewer.Desktop -c Release -r linux-x64 \
   --self-contained true -o publish
 # Нужен Node — сборка компилирует React-морду и вшивает её.
-./publish/OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+./publish/OpenIPC.Viewer --server-only --lan --port 8787
 ```
 
 Замените `linux-x64` на `win-x64` / `osx-arm64` при необходимости.

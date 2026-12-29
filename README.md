@@ -139,8 +139,8 @@ installer is required for the beta — download, extract, run:
 
 | OS | Asset | Run |
 |---|---|---|
-| Windows x64 | `openipc-viewer-win-x64.zip` | extract, run `OpenIPC.Viewer.Desktop.exe` (accept the SmartScreen prompt — builds are unsigned for now) |
-| Linux x64 | `openipc-viewer-linux-x64.tar.gz` | extract, `chmod +x`, run `./OpenIPC.Viewer.Desktop` |
+| Windows x64 | `openipc-viewer-win-x64.zip` | extract, run `OpenIPC.Viewer.exe` (accept the SmartScreen prompt — builds are unsigned for now) |
+| Linux x64 | `openipc-viewer-linux-x64.tar.gz` | extract, `chmod +x`, run `./OpenIPC.Viewer` |
 | macOS arm64 | `openipc-viewer-osx-arm64.tar.gz` | extract, right-click the app → *Open* (Gatekeeper blocks unsigned builds on first launch) |
 | Android arm64 | `org.openipc.viewer-Signed.apk` | sideload on Android 7.0+ phones & 64-bit tablets/TVs (not on Google Play yet) |
 | Android armeabi-v7a | `org.openipc.viewer-arm-Signed.apk` | 32-bit Android 7.0+ TVs, boxes and head units (many TCL Google TVs). Phones want the arm64 one |
@@ -191,7 +191,7 @@ camera subsets. No cloud, no extra services:
 
 ```bash
 export OPENIPC_WEB_ADMIN_PASSWORD='choose-a-strong-one'
-./OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+./OpenIPC.Viewer --server-only --lan --port 8787
 # then open http://<this-machine-ip>:8787 and log in as admin
 ```
 

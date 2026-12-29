@@ -3,6 +3,11 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
+    <!-- Avoid a trailing ".Desktop" suffix on the binary: Linux/KDE matches
+         *.desktop case-insensitively as application/x-desktop and freezes
+         Dolphin trying to parse the ELF executable as a desktop entry (#164). -->
+    <AssemblyName>OpenIPC.Viewer</AssemblyName>
+    <RootNamespace>OpenIPC.Viewer.Desktop</RootNamespace>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>openipc.ico</ApplicationIcon>
