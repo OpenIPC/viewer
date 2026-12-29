@@ -31,6 +31,18 @@
     <Style Selector="ToggleButton.keep-awake:checked Path.lucide">
       <Setter Property="Stroke" Value="White" />
     </Style>
+    <!-- Docked variant (phone portrait card on Bg2Brush): uses theme surfaces
+         instead of translucent white so keys stay readable in dark and light themes. -->
+    <Style Selector="Button.ptz-step.docked">
+      <Setter Property="Background" Value="{StaticResource Bg3Brush}" />
+      <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderWeakBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.ptz-home.docked">
+      <Setter Property="Background" Value="{StaticResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderMediumBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <!-- PageScroll: Disabled by default so on desktop/wide the Grid fills the
@@ -199,20 +211,85 @@
         <TextBlock Text="{Binding ErrorMessage}" Foreground="White" />
       </Border>
 
-      <!-- PTZ overlay (joystick + presets), bottom-right, only for PTZ cams.
-           Long-press on the video toggles IsPtzOverlayVisible to free up
-           screen real estate on mobile while keeping it pinned on desktop. -->
+      <!-- PTZ overlay (joystick + presets + step pad), bottom-right, only for
+           PTZ cams on wide viewports or landscape fullscreen. Arranged in two
+           bottom-aligned columns with top/bottom clearance so it never collides
+           with the telemetry badges or clips on shorter landscape screens.
+           Long-press on the video toggles IsPtzOverlayVisible. -->
       <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                  Margin="0,0,12,48" Spacing="10"
-                  IsVisible="{Binding IsPtzPanelVisible}">
-        <controls:PtzJoystick Controller="{Binding Ptz}" HorizontalAlignment="Right" />
+                  Orientation="Horizontal"
+                  Margin="12,40,12,40" Spacing="8"
+                  IsVisible="{Binding IsPtzOverlayShown}">
 
-        <!-- Step pad. The joystick above is for sweeping a scene; this is for
-             framing one — a fixed nudge per press, which is the only way to
-             land on a doorway at full zoom. Stop sits in the middle; home
+        <!-- Left column: joystick + presets -->
+        <StackPanel Spacing="8" VerticalAlignment="Bottom">
+          <controls:PtzJoystick Controller="{Binding Ptz}"
+                                IsVisible="{Binding CanContinuousPanTilt}"
+                                HorizontalAlignment="Right" />
+
+          <Border Background="#90000000" CornerRadius="6" Padding="8" MaxWidth="220">
+            <StackPanel Spacing="6">
+              <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Presets}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid Margin="2" ColumnDefinitions="Auto,Auto">
+                        <Button Grid.Column="0"
+                                Content="{Binding Name}"
+                                Padding="8,4"
+                                Background="{StaticResource Bg2Brush}"
+                                Foreground="White"
+                                CornerRadius="4"
+                                FontSize="11"
+                                Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).GotoPresetCommand}"
+                                CommandParameter="{Binding}" />
+                        <Button Grid.Column="1"
+                                Padding="6,4"
+                                Background="Transparent"
+                                Foreground="{StaticResource TextSecondaryBrush}"
+                                Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).RemovePresetCommand}"
+                                CommandParameter="{Binding}"
+                                ToolTip.Tip="{Binding [CameraPage.Tooltip.RemovePreset], Source={x:Static svc:Localizer.Instance}}">
+                          <Path Classes="lucide" Data="{StaticResource IconClose}"
+                                Stroke="{StaticResource TextSecondaryBrush}"
+                                Width="12" Height="12" />
+                        </Button>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <Grid ColumnDefinitions="*,Auto" Margin="2,4,2,2">
+                <TextBox Grid.Column="0"
+                         Text="{Binding NewPresetName, Mode=TwoWay}"
+                         PlaceholderText="{Binding [CameraPage.Preset.Placeholder], Source={x:Static svc:Localizer.Instance}}"
+                         FontSize="11"
+                         Padding="6,4"
+                         Margin="0,0,4,0" />
+                <Button Grid.Column="1"
+                        Content="{Binding [CameraPage.Preset.Save], Source={x:Static svc:Localizer.Instance}}"
+                        Command="{Binding SavePresetCommand}"
+                        Padding="8,4"
+                        Background="{StaticResource AccentBrush}"
+                        Foreground="White"
+                        CornerRadius="4"
+                        FontSize="11" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Right column: step pad. The joystick is for sweeping a scene; this
+             is for framing one — a fixed nudge per press, which is the only way
+             to land on a doorway at full zoom. Stop sits in the middle; home
              and "set home" share the row below when the camera has one. -->
-        <Border Background="#90000000" CornerRadius="6" Padding="8" HorizontalAlignment="Right">
-          <StackPanel Spacing="8">
+        <Border Background="#90000000" CornerRadius="6" Padding="8" VerticalAlignment="Bottom">
+          <StackPanel Spacing="6">
             <!-- Explicit cells rather than a UniformGrid: a UniformGrid skips
                  hidden children, so any hidden key would slide the rest of
                  the arrows into the wrong places. -->
@@ -269,60 +346,6 @@
             </Grid>
           </StackPanel>
         </Border>
-
-        <Border Background="#90000000" CornerRadius="6" Padding="8" MaxWidth="280">
-          <StackPanel Spacing="6">
-            <ItemsControl ItemsSource="{Binding Presets}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel Orientation="Horizontal" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Grid Margin="2" ColumnDefinitions="Auto,Auto">
-                    <Button Grid.Column="0"
-                            Content="{Binding Name}"
-                            Padding="8,4"
-                            Background="{StaticResource Bg2Brush}"
-                            Foreground="White"
-                            CornerRadius="4"
-                            FontSize="11"
-                            Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).GotoPresetCommand}"
-                            CommandParameter="{Binding}" />
-                    <Button Grid.Column="1"
-                            Padding="6,4"
-                            Background="Transparent"
-                            Foreground="{StaticResource TextSecondaryBrush}"
-                            Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).RemovePresetCommand}"
-                            CommandParameter="{Binding}"
-                            ToolTip.Tip="{Binding [CameraPage.Tooltip.RemovePreset], Source={x:Static svc:Localizer.Instance}}">
-                      <Path Classes="lucide" Data="{StaticResource IconClose}"
-                            Stroke="{StaticResource TextSecondaryBrush}"
-                            Width="12" Height="12" />
-                    </Button>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <Grid ColumnDefinitions="*,Auto" Margin="2,4,2,2">
-              <TextBox Grid.Column="0"
-                       Text="{Binding NewPresetName, Mode=TwoWay}"
-                       PlaceholderText="{Binding [CameraPage.Preset.Placeholder], Source={x:Static svc:Localizer.Instance}}"
-                       FontSize="11"
-                       Padding="6,4"
-                       Margin="0,0,4,0" />
-              <Button Grid.Column="1"
-                      Content="{Binding [CameraPage.Preset.Save], Source={x:Static svc:Localizer.Instance}}"
-                      Command="{Binding SavePresetCommand}"
-                      Padding="8,4"
-                      Background="{StaticResource AccentBrush}"
-                      Foreground="White"
-                      CornerRadius="4"
-                      FontSize="11" />
-            </Grid>
-          </StackPanel>
-        </Border>
       </StackPanel>
 
       <!-- Connecting overlay. Full-area dim with a centered spinner. Rendered
@@ -368,9 +391,155 @@
       </Border>
     </Grid>
 
+    <!-- Docked PTZ card (compact portrait viewports only): lives directly under
+         the 16:9 video so the joystick, step pad, speed slider and presets never
+         cover the video or get clipped by the ~200px video frame. -->
+    <Border Grid.Row="2"
+            Margin="0,12,0,0"
+            Padding="14,10"
+            Background="{StaticResource Bg2Brush}"
+            BorderBrush="{StaticResource BorderWeakBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            IsVisible="{Binding IsPtzDockedShown}">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Grid.Column="0"
+                     Text="PTZ"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource TextPrimaryBrush}"
+                     VerticalAlignment="Center" />
+          <StackPanel Grid.Column="2"
+                      Orientation="Horizontal"
+                      Spacing="6"
+                      IsVisible="{Binding SupportsHome}">
+            <Button Classes="ptz-step docked"
+                    Content="⌂"
+                    Command="{Binding GoHomeCommand}"
+                    ToolTip.Tip="{Binding [Ptz.Home], Source={x:Static svc:Localizer.Instance}}" />
+            <Button Classes="outlined"
+                    Content="{Binding [Ptz.SetHome], Source={x:Static svc:Localizer.Instance}}"
+                    Command="{Binding SetHomeCommand}"
+                    IsVisible="{Binding SupportsSetHome}"
+                    FontSize="{StaticResource FontSizeXs}"
+                    Padding="10,4"
+                    VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+
+        <WrapPanel Orientation="Horizontal"
+                   ItemSpacing="16"
+                   LineSpacing="10"
+                   HorizontalAlignment="Center">
+          <controls:PtzJoystick Controller="{Binding Ptz}"
+                                IsVisible="{Binding CanContinuousPanTilt}"
+                                VerticalAlignment="Center" />
+
+          <StackPanel Spacing="6" VerticalAlignment="Center">
+            <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="Auto,Auto,Auto"
+                  IsVisible="{Binding CanStepPanTilt}">
+              <Button Grid.Row="0" Grid.Column="0" Classes="ptz-step docked" Content="↖" CommandParameter="upleft"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="0" Grid.Column="1" Classes="ptz-step docked" Content="↑" CommandParameter="up"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="0" Grid.Column="2" Classes="ptz-step docked" Content="↗" CommandParameter="upright"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="1" Grid.Column="0" Classes="ptz-step docked" Content="←" CommandParameter="left"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="1" Grid.Column="1" Classes="ptz-step ptz-home docked" Content="■" FontSize="12"
+                      Command="{Binding StopPtzCommand}"
+                      ToolTip.Tip="{Binding [Ptz.Stop], Source={x:Static svc:Localizer.Instance}}" />
+              <Button Grid.Row="1" Grid.Column="2" Classes="ptz-step docked" Content="→" CommandParameter="right"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="2" Grid.Column="0" Classes="ptz-step docked" Content="↙" CommandParameter="downleft"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="2" Grid.Column="1" Classes="ptz-step docked" Content="↓" CommandParameter="down"
+                      Command="{Binding StepCommand}" />
+              <Button Grid.Row="2" Grid.Column="2" Classes="ptz-step docked" Content="↘" CommandParameter="downright"
+                      Command="{Binding StepCommand}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*" IsVisible="{Binding CanStepZoom}">
+              <Button Grid.Column="0" Classes="ptz-step docked" Content="−" CommandParameter="zoomout"
+                      Command="{Binding StepCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="{Binding [Ptz.ZoomOut], Source={x:Static svc:Localizer.Instance}}" />
+              <Button Grid.Column="1" Classes="ptz-step docked" Content="+" CommandParameter="zoomin"
+                      Command="{Binding StepCommand}" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="{Binding [Ptz.ZoomIn], Source={x:Static svc:Localizer.Instance}}" />
+            </Grid>
+          </StackPanel>
+        </WrapPanel>
+
+        <Grid ColumnDefinitions="Auto,*">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding [Ptz.Speed], Source={x:Static svc:Localizer.Instance}}"
+                     FontSize="{StaticResource FontSizeXs}"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     VerticalAlignment="Center"
+                     Margin="0,0,10,0" />
+          <Slider Grid.Column="1"
+                  Minimum="0.1" Maximum="1.0"
+                  Value="{Binding PtzSpeed, Mode=TwoWay}"
+                  VerticalAlignment="Center" />
+        </Grid>
+
+        <StackPanel Spacing="6">
+          <ItemsControl ItemsSource="{Binding Presets}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="Auto,Auto">
+                  <Button Grid.Column="0"
+                          Content="{Binding Name}"
+                          Padding="8,4"
+                          Background="{StaticResource Bg3Brush}"
+                          Foreground="{StaticResource TextPrimaryBrush}"
+                          CornerRadius="4"
+                          FontSize="11"
+                          Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).GotoPresetCommand}"
+                          CommandParameter="{Binding}" />
+                  <Button Grid.Column="1"
+                          Padding="6,4"
+                          Background="Transparent"
+                          Foreground="{StaticResource TextSecondaryBrush}"
+                          Command="{Binding $parent[ItemsControl].((vm:SingleCameraPageViewModel)DataContext).RemovePresetCommand}"
+                          CommandParameter="{Binding}"
+                          ToolTip.Tip="{Binding [CameraPage.Tooltip.RemovePreset], Source={x:Static svc:Localizer.Instance}}">
+                    <Path Classes="lucide" Data="{StaticResource IconClose}"
+                          Stroke="{StaticResource TextSecondaryBrush}"
+                          Width="12" Height="12" />
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox Grid.Column="0"
+                     Text="{Binding NewPresetName, Mode=TwoWay}"
+                     PlaceholderText="{Binding [CameraPage.Preset.Placeholder], Source={x:Static svc:Localizer.Instance}}"
+                     FontSize="11"
+                     Padding="6,4"
+                     Margin="0,0,6,0" />
+            <Button Grid.Column="1"
+                    Content="{Binding [CameraPage.Preset.Save], Source={x:Static svc:Localizer.Instance}}"
+                    Command="{Binding SavePresetCommand}"
+                    Padding="10,4"
+                    Background="{StaticResource AccentBrush}"
+                    Foreground="White"
+                    CornerRadius="4"
+                    FontSize="11" />
+          </Grid>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
     <!-- Camera actions (user-defined SSH commands): global + this camera's own.
          Shown for any camera that has at least one action configured. -->
-    <Border Grid.Row="2"
+    <Border Grid.Row="3"
             Margin="0,12,0,0"
             Padding="14,10"
             Background="{StaticResource Bg2Brush}"
@@ -418,7 +587,7 @@
     </Border>
 
     <!-- Majestic Config panel (Phase 5) — only for OpenIPC-Majestic cameras -->
-    <Border Grid.Row="3"
+    <Border Grid.Row="4"
             Margin="0,12,0,0"
             Padding="14,10"
             Background="{StaticResource Bg2Brush}"

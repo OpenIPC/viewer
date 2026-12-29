@@ -67,11 +67,15 @@ public sealed partial class SingleCameraPage : UserControl
         if (width <= 0)
             width = OpenIPC.Viewer.App.Services.OverlayDialogPresenter.IsMobile ? 400 : 1000;
 
+        var isCompact = width < MobileBreakpoint;
+        if (Vm is { } vm)
+            vm.IsCompactLayout = isCompact;
+
         var videoRow = RootGrid.RowDefinitions[1];
         // The phone layout scrolls, so a bare wheel over the video should scroll
         // the page there rather than zoom.
-        ZoomHost.WheelZoomRequiresModifier = width < MobileBreakpoint;
-        if (width < MobileBreakpoint)
+        ZoomHost.WheelZoomRequiresModifier = isCompact;
+        if (isCompact)
         {
             var videoHeight = System.Math.Round(width * 9.0 / 16.0);
             if (videoHeight < 160) videoHeight = 200; // sane floor before real measure

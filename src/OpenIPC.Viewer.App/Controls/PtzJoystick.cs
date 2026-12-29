@@ -25,6 +25,7 @@ public sealed class PtzJoystick : Control
 
     private const double RingRadius = 48;
     private const double KnobRadius = 18;
+    private const double DeadzoneRadius = 3;
 
     private static readonly IBrush BgBrush = new SolidColorBrush(Color.FromArgb(0xb0, 0x17, 0x1c, 0x24));
     private static readonly IBrush KnobBrush = new SolidColorBrush(Color.Parse("#2196F3"));
@@ -62,6 +63,7 @@ public sealed class PtzJoystick : Control
         base.OnPointerMoved(e);
         if (!_dragging || Controller is null) return;
         UpdateFromPointer(e.GetPosition(this));
+        e.Handled = true;
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -100,6 +102,12 @@ public sealed class PtzJoystick : Control
         }
         _knob = new Point(dx, dy);
         InvalidateVisual();
+
+        if (dist < DeadzoneRadius)
+        {
+            Controller?.SetVelocity(PtzVelocity.Zero);
+            return;
+        }
 
         var nx = (float)(dx / maxR);
         var ny = (float)(-dy / maxR);

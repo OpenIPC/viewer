@@ -219,6 +219,12 @@ public sealed class SoapOnvifClient : IOnvifClient
 
     public async Task ContinuousMoveAsync(OnvifEndpoint endpoint, string profileToken, PtzVelocity velocity, TimeSpan? timeout, CancellationToken ct)
     {
+        var panTilt = velocity.PanX != 0f || velocity.TiltY != 0f
+            ? $"<tt:PanTilt x=\"{Num(velocity.PanX)}\" y=\"{Num(velocity.TiltY)}\"/>"
+            : "";
+        var zoom = velocity.Zoom != 0f ? $"<tt:Zoom x=\"{Num(velocity.Zoom)}\"/>" : "";
+        if (panTilt.Length == 0 && zoom.Length == 0) return;
+
         var ptz = await ResolveServiceAsync(endpoint, ServiceKind.Ptz, ct).ConfigureAwait(false);
         var timeoutXml = timeout is { } t
             ? $"<tptz:Timeout>{XmlConvertDuration(t)}</tptz:Timeout>"
@@ -226,10 +232,7 @@ public sealed class SoapOnvifClient : IOnvifClient
         var reqBody =
             $"<tptz:ContinuousMove xmlns:tptz=\"{Tptz}\" xmlns:tt=\"{Tt}\">" +
             $"<tptz:ProfileToken>{Escape(profileToken)}</tptz:ProfileToken>" +
-            "<tptz:Velocity>" +
-            $"<tt:PanTilt x=\"{Num(velocity.PanX)}\" y=\"{Num(velocity.TiltY)}\"/>" +
-            $"<tt:Zoom x=\"{Num(velocity.Zoom)}\"/>" +
-            "</tptz:Velocity>" +
+            $"<tptz:Velocity>{panTilt}{zoom}</tptz:Velocity>" +
             timeoutXml +
             "</tptz:ContinuousMove>";
         await CallAuthedAsync(ptz, endpoint, $"{Tptz}/ContinuousMove", reqBody, ct).ConfigureAwait(false);

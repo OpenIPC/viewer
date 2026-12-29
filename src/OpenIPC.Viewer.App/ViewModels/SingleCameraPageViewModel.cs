@@ -165,7 +165,19 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // Set by MainWindowViewModel while the device is in mobile landscape —
     // hides the header / Majestic panel / bottom bar so the video gets the
     // whole screen. Overlays (LIVE badge, telemetry, PTZ) stay on the video.
-    [ObservableProperty] private bool _isFullscreen;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPtzOverlayShown))]
+    [NotifyPropertyChangedFor(nameof(IsPtzDockedShown))]
+    private bool _isFullscreen;
+
+    // Set by SingleCameraPage.ApplyResponsiveLayout whenever viewport width
+    // crosses the 700px mobile breakpoint. When compact and not fullscreen,
+    // PTZ controls dock into a card below the 16:9 video instead of overlaying
+    // the ~200px-tall video frame where they would clip and cover telemetry.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPtzOverlayShown))]
+    [NotifyPropertyChangedFor(nameof(IsPtzDockedShown))]
+    private bool _isCompactLayout;
 
     [ObservableProperty] private string? _snapshotPath;
     [ObservableProperty] private PtzController? _ptz;
@@ -176,6 +188,7 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SupportsHome))]
     [NotifyPropertyChangedFor(nameof(SupportsSetHome))]
+    [NotifyPropertyChangedFor(nameof(CanContinuousPanTilt))]
     [NotifyPropertyChangedFor(nameof(CanStepPanTilt))]
     [NotifyPropertyChangedFor(nameof(CanStepZoom))]
     private PtzCapabilities? _ptzCapabilities;
@@ -191,6 +204,8 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // Until the capabilities have loaded the keys stay visible — that is the
     // pre-capability behaviour, and hiding them for the split second of the
     // probe would make the panel flicker.
+    public bool CanContinuousPanTilt => PtzCapabilities is not { } c || c.SupportsContinuousPanTilt;
+
     public bool CanStepPanTilt => PtzCapabilities is not { } c || c.CanStepPanTilt;
 
     public bool CanStepZoom => PtzCapabilities is not { } c || c.CanStepZoom;
@@ -267,9 +282,16 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
     // the user explicitly asks.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPtzPanelVisible))]
+    [NotifyPropertyChangedFor(nameof(IsPtzOverlayShown))]
     private bool _isPtzOverlayVisible = true;
 
     public bool IsPtzPanelVisible => HasPtz && IsPtzOverlayVisible;
+
+    // On wide viewports or landscape fullscreen, PTZ floats over the video and
+    // can be toggled with long-press. On compact portrait viewports, PTZ docks
+    // into a dedicated card below the 16:9 video so the feed stays unobstructed.
+    public bool IsPtzOverlayShown => HasPtz && IsPtzOverlayVisible && (!IsCompactLayout || IsFullscreen);
+    public bool IsPtzDockedShown => HasPtz && IsCompactLayout && !IsFullscreen;
 
     // Hardcoded option lists. Phase-05 risk §"Кривой conf": free-input on res/codec
     // can brick the camera, so dropdowns only.
