@@ -45,13 +45,13 @@ in one show up in the other.
    **Linux / macOS**
    ```bash
    export OPENIPC_WEB_ADMIN_PASSWORD='choose-a-strong-one'
-   ./OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+   ./OpenIPC.Viewer --server-only --lan --port 8787
    ```
 
    **Windows (PowerShell)**
    ```powershell
    $env:OPENIPC_WEB_ADMIN_PASSWORD = 'choose-a-strong-one'
-   .\OpenIPC.Viewer.Desktop.exe --server-only --lan --port 8787
+   .\OpenIPC.Viewer.exe --server-only --lan --port 8787
    ```
 
 4. **Open** `http://<this-machine-ip>:8787` from any device on the network and log
@@ -171,7 +171,7 @@ bind with `--lan` and pass the proxy's IP so its forwarded headers are trusted
 (otherwise cross-origin/CSRF checks reject proxied requests):
 
 ```bash
-./OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+./OpenIPC.Viewer --server-only --lan --port 8787
 # and set the trusted proxy IP(s) — see WebServerOptions.TrustedProxies
 ```
 
@@ -202,7 +202,7 @@ After=network.target
 
 [Service]
 Environment=OPENIPC_WEB_ADMIN_PASSWORD=choose-a-strong-one
-ExecStart=/opt/openipc-viewer/OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+ExecStart=/opt/openipc-viewer/OpenIPC.Viewer --server-only --lan --port 8787
 Restart=on-failure
 User=openipc
 
@@ -242,7 +242,7 @@ variable so the service picks it up.
 dotnet publish src/OpenIPC.Viewer.Desktop -c Release -r linux-x64 \
   --self-contained true -o publish
 # Node is required — the build compiles the React web UI and embeds it.
-./publish/OpenIPC.Viewer.Desktop --server-only --lan --port 8787
+./publish/OpenIPC.Viewer --server-only --lan --port 8787
 ```
 
 Swap `linux-x64` for `win-x64` / `osx-arm64` as needed.

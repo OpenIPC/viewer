@@ -21,7 +21,7 @@ needs the FFmpeg **7.x** ABI (`libavcodec.so.61`), but no current Ubuntu LTS
 ships FFmpeg 7 — 24.04 has 6.1 (`libavcodec.so.60`), 22.04 has 4.4 — so
 `apt install ffmpeg` cannot satisfy it no matter how many `libav*` packages are
 installed. The release archive **bundles** matching `n7.1` `.so`, so the fix is
-to run the *extracted* `./OpenIPC.Viewer.Desktop` with its `runtimes/` folder
+to run the *extracted* `./OpenIPC.Viewer` with its `runtimes/` folder
 intact next to it (don't move the binary out on its own). Building from source?
 Run `tools/fetch-ffmpeg-linux.sh` once to populate `runtimes/linux-x64/native/`.
 To confirm what your system has: `ffmpeg -version | head -1` — anything below 7

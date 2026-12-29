@@ -20,7 +20,7 @@ Exit code is non-zero on any failure, so it works as a CI gate as-is.
 
 Usage:  tools/verify-release.py openipc-viewer-linux-x64.tar.gz
         tools/verify-release.py openipc-viewer-win-x64.zip
-        tools/verify-release.py path/to/OpenIPC.Viewer.Desktop     (bare apphost)
+        tools/verify-release.py path/to/OpenIPC.Viewer             (bare apphost)
 """
 import os
 import shutil
@@ -38,7 +38,7 @@ SIG = bytes([0x8b, 0x12, 0x02, 0xb9, 0x6a, 0x61, 0x20, 0x38,
              0xee, 0x3b, 0x2d, 0xce, 0x24, 0xb3, 0x6a, 0xae])
 TYPES = {0: "unknown", 1: "assembly", 2: "native", 3: "deps.json",
          4: "runtimeconfig", 5: "symbols"}
-APPHOST = "OpenIPC.Viewer.Desktop"
+APPHOST = "OpenIPC.Viewer"
 
 failures = []
 
