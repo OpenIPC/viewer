@@ -7,13 +7,14 @@ using OpenIPC.Viewer.Core.Entities;
 namespace OpenIPC.Viewer.Core.Onvif;
 
 // Translates joystick input into throttled ContinuousMove SOAP calls.
-// One tick = MoveTick (80ms). Each ContinuousMove sends timeout=2*MoveTick so
-// the camera self-stops within ~160ms if our pump dies — safety against a
-// runaway pan when network drops mid-drag. StopAsync sends one explicit Stop.
+// One tick = MoveTick (250ms). Each ContinuousMove sends timeout=1s (PT1S,
+// integer seconds so strict embedded ONVIF parsers accept it) so the camera
+// self-stops within ~1s if our pump dies — safety against a runaway pan when
+// network drops mid-drag. StopAsync sends one explicit Stop on release.
 public sealed class PtzController : IAsyncDisposable
 {
-    private static readonly TimeSpan MoveTick = TimeSpan.FromMilliseconds(80);
-    private static readonly TimeSpan MoveTimeout = TimeSpan.FromMilliseconds(160);
+    private static readonly TimeSpan MoveTick = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan MoveTimeout = TimeSpan.FromSeconds(1);
 
     // How long a timed continuous move stands in for one step on a camera with
     // no RelativeMove. Long enough to see, short enough that a lost stop costs
@@ -44,16 +45,20 @@ public sealed class PtzController : IAsyncDisposable
 
     // Called by the joystick on PointerMoved while captured. The velocity must
     // already be clamped to [-1, 1]. Starts a background pump on the first
-    // call; subsequent calls just update the velocity.
+    // non-zero velocity; subsequent calls update the velocity (and restart the
+    // pump if it exited after returning to zero).
     public void SetVelocity(PtzVelocity velocity)
     {
+        var isZero = velocity.PanX == 0f && velocity.TiltY == 0f && velocity.Zoom == 0f;
         lock (_gate)
         {
             _current = velocity;
-            if (_pumpTask is null)
+            if (!isZero && (_pumpTask is null || _pumpTask.IsCompleted))
             {
+                _pumpCts?.Dispose();
                 _pumpCts = new CancellationTokenSource();
-                _pumpTask = Task.Run(() => PumpAsync(_pumpCts.Token));
+                var token = _pumpCts.Token;
+                _pumpTask = Task.Run(() => PumpAsync(token));
             }
         }
     }
@@ -191,10 +196,15 @@ public sealed class PtzController : IAsyncDisposable
         while (!ct.IsCancellationRequested)
         {
             PtzVelocity v;
-            lock (_gate) v = _current;
-
-            if (v.PanX == 0 && v.TiltY == 0 && v.Zoom == 0)
-                break;
+            lock (_gate)
+            {
+                v = _current;
+                if (v.PanX == 0f && v.TiltY == 0f && v.Zoom == 0f)
+                {
+                    _pumpTask = null;
+                    break;
+                }
+            }
 
             try
             {
