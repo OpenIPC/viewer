@@ -45,6 +45,8 @@ public sealed partial class RtspVideoView : UserControl
     private WriteableBitmap? _front;
     private WriteableBitmap? _back;
     private IDisposable? _frameSub;
+    private bool _isAttached;
+    private int _subscriptionGen;
 
     // The bitmap the latest frame was copied into, for secondary views of the
     // same picture (the digital-zoom minimap). Read it on the UI thread only.
@@ -69,20 +71,37 @@ public sealed partial class RtspVideoView : UserControl
 
     private void OnSessionChanged()
     {
+        Unsubscribe();
+        if (_isAttached)
+            SubscribeIfAttached();
+    }
+
+    private void SubscribeIfAttached()
+    {
+        if (!_isAttached || _frameSub is not null || Session is not { } session)
+            return;
+
+        var gen = ++_subscriptionGen;
+        _frameSub = session.Frames.Subscribe(frame => OnFrame(frame, gen));
+    }
+
+    private void Unsubscribe()
+    {
+        _subscriptionGen++;
         _frameSub?.Dispose();
-        _frameSub = Session?.Frames.Subscribe(OnFrame);
+        _frameSub = null;
     }
 
     // OnFrame fires on the decoder thread. We marshal to UI synchronously so the
     // frame's pooled buffer stays valid until the copy completes (see
     // FfmpegVideoSession comment in EmitFrame).
-    private void OnFrame(VideoFrame frame)
+    private void OnFrame(VideoFrame frame, int generation)
     {
         try
         {
             Dispatcher.UIThread.Invoke(() =>
             {
-                if (_frameSub is null)
+                if (!_isAttached || generation != _subscriptionGen)
                     return;
 
                 EnsureBitmaps(frame.Width, frame.Height);
@@ -134,14 +153,14 @@ public sealed partial class RtspVideoView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (_frameSub is null && Session is not null)
-            _frameSub = Session.Frames.Subscribe(OnFrame);
+        _isAttached = true;
+        SubscribeIfAttached();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        _frameSub?.Dispose();
-        _frameSub = null;
+        _isAttached = false;
+        Unsubscribe();
         DisposeBitmaps();
         base.OnDetachedFromVisualTree(e);
     }
