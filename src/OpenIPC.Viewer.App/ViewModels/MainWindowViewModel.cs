@@ -353,7 +353,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
                 return;
             }
 
-            await DisposeActiveSingleCameraAsync().ConfigureAwait(true);
+            _ = DisposeActiveSingleCameraAsync();
             // Camera-to-camera swipe re-enters this with a single-camera page
             // already current; keep the original entry page so Back still lands
             // where the user started (the live grid or the library list).
@@ -368,9 +368,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase,
         }
     }
 
-    public async void Receive(GoBackToLibraryMessage message)
+    public void Receive(GoBackToLibraryMessage message)
     {
-        await DisposeActiveSingleCameraAsync().ConfigureAwait(true);
+        _ = DisposeActiveSingleCameraAsync();
         CurrentPage = _singleCameraOrigin ?? Library;
         _singleCameraOrigin = null;
     }

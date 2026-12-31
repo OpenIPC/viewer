@@ -170,7 +170,7 @@
               Content="{Binding [Settings.Streq.Confirm], Source={x:Static svc:Localizer.Instance}}" />
     </StackPanel>
 
-    <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}"
+    <ProgressBar IsIndeterminate="{Binding IsBusy}" IsVisible="{Binding IsBusy}"
                  Height="2" MinHeight="2" />
 
     <!-- Status: progress in a neutral wash, a refusal in a red one. -->

@@ -192,7 +192,7 @@
     <!-- Loading (on top) -->
     <StackPanel Grid.Row="3" IsVisible="{Binding IsLoading}"
                 VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
-      <ProgressBar IsIndeterminate="True" Width="160" />
+      <ProgressBar IsIndeterminate="{Binding IsLoading}" Width="160" />
       <TextBlock Text="{Binding [Common.Loading], Source={x:Static svc:Localizer.Instance}}"
                  Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center" />
     </StackPanel>
