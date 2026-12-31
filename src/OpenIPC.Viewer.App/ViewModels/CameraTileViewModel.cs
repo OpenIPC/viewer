@@ -594,7 +594,12 @@ public sealed partial class CameraTileViewModel : ViewModelBase, IAsyncDisposabl
                         ErrorMessage = null;
                 }
             }));
-            _telemetrySub = session.Telemetry.Subscribe(t => Telemetry = t);
+            _telemetrySub = session.Telemetry.Subscribe(t => Dispatcher.UIThread.Post(() =>
+            {
+                if (_disposed || (Session is not null && !ReferenceEquals(Session, session)))
+                    return;
+                Telemetry = t;
+            }, DispatcherPriority.Background));
             Session = session;
 
             if (session.State == SessionState.Idle)

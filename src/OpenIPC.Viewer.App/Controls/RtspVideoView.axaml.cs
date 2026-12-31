@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -48,6 +49,21 @@ public sealed partial class RtspVideoView : UserControl
     private bool _isAttached;
     private int _subscriptionGen;
 
+    // Staging double-buffer between the decoder thread and the UI thread.
+    // The decoder copies each frame into _stagingBuffer and posts at most one
+    // Background-priority UI callback; superseded frames overwrite the staging
+    // buffer instead of piling up in the Avalonia dispatcher queue and starving
+    // user input (especially on Linux/X11).
+    private readonly object _stagingLock = new();
+    private byte[]? _stagingBuffer;
+    private byte[]? _uiCopyBuffer;
+    private int _stagingWidth;
+    private int _stagingHeight;
+    private int _stagingStride;
+    private int _stagingGen;
+    private bool _hasStagingFrame;
+    private int _presentScheduled;
+
     // The bitmap the latest frame was copied into, for secondary views of the
     // same picture (the digital-zoom minimap). Read it on the UI thread only.
     public Bitmap? CurrentFrame => _front;
@@ -81,48 +97,106 @@ public sealed partial class RtspVideoView : UserControl
         if (!_isAttached || _frameSub is not null || Session is not { } session)
             return;
 
-        var gen = ++_subscriptionGen;
+        var gen = Interlocked.Increment(ref _subscriptionGen);
         _frameSub = session.Frames.Subscribe(frame => OnFrame(frame, gen));
     }
 
     private void Unsubscribe()
     {
-        _subscriptionGen++;
+        Interlocked.Increment(ref _subscriptionGen);
         _frameSub?.Dispose();
         _frameSub = null;
+        lock (_stagingLock)
+        {
+            _hasStagingFrame = false;
+        }
     }
 
-    // OnFrame fires on the decoder thread. We marshal to UI synchronously so the
-    // frame's pooled buffer stays valid until the copy completes (see
-    // FfmpegVideoSession comment in EmitFrame).
+    // OnFrame fires on the decoder thread. Copy out of the pooled frame buffer
+    // here so the decoder never blocks on Dispatcher.UIThread.Invoke, and
+    // coalesce presentation at Background priority so input events always win.
     private void OnFrame(VideoFrame frame, int generation)
     {
-        try
+        var byteCount = frame.Stride * frame.Height;
+        if (byteCount <= 0 || frame.Width <= 0 || frame.Height <= 0)
+            return;
+
+        if (Volatile.Read(ref _subscriptionGen) != generation)
+            return;
+
+        lock (_stagingLock)
         {
-            Dispatcher.UIThread.Invoke(() =>
+            if (Volatile.Read(ref _subscriptionGen) != generation)
+                return;
+
+            if (_stagingBuffer is null || _stagingBuffer.Length < byteCount)
+                _stagingBuffer = new byte[byteCount];
+
+            Buffer.BlockCopy(frame.Bgra, 0, _stagingBuffer, 0, byteCount);
+            _stagingWidth = frame.Width;
+            _stagingHeight = frame.Height;
+            _stagingStride = frame.Stride;
+            _stagingGen = generation;
+            _hasStagingFrame = true;
+        }
+
+        if (Interlocked.Exchange(ref _presentScheduled, 1) == 0)
+        {
+            Dispatcher.UIThread.Post(PresentLatestFrame, DispatcherPriority.Background);
+        }
+    }
+
+    private void PresentLatestFrame()
+    {
+        // Clear the flag before taking _stagingLock so any frame arriving after
+        // we release the lock is guaranteed to schedule another present.
+        Interlocked.Exchange(ref _presentScheduled, 0);
+
+        if (!_isAttached)
+            return;
+
+        int width;
+        int height;
+        int stride;
+        int generation;
+        byte[]? pixels;
+
+        lock (_stagingLock)
+        {
+            if (!_hasStagingFrame || _stagingBuffer is null)
+                return;
+
+            if (_stagingGen != Volatile.Read(ref _subscriptionGen))
             {
-                if (!_isAttached || generation != _subscriptionGen)
-                    return;
+                _hasStagingFrame = false;
+                return;
+            }
 
-                EnsureBitmaps(frame.Width, frame.Height);
-                if (_back is null)
-                    return;
-
-                using (var locked = _back.Lock())
-                {
-                    Marshal.Copy(frame.Bgra, 0, locked.Address, frame.Stride * frame.Height);
-                }
-
-                (_front, _back) = (_back, _front);
-                _canvas.Frame = _front;
-                _canvas.InvalidateVisual();
-                FrameRendered?.Invoke(this, EventArgs.Empty);
-            });
+            (_stagingBuffer, _uiCopyBuffer) = (_uiCopyBuffer, _stagingBuffer);
+            pixels = _uiCopyBuffer;
+            width = _stagingWidth;
+            height = _stagingHeight;
+            stride = _stagingStride;
+            generation = _stagingGen;
+            _hasStagingFrame = false;
         }
-        catch (OperationCanceledException)
+
+        if (pixels is null || !_isAttached || generation != Volatile.Read(ref _subscriptionGen))
+            return;
+
+        EnsureBitmaps(width, height);
+        if (_back is null)
+            return;
+
+        using (var locked = _back.Lock())
         {
-            // UI dispatcher is shutting down while a decoder thread emits its final frame.
+            Marshal.Copy(pixels, 0, locked.Address, stride * height);
         }
+
+        (_front, _back) = (_back, _front);
+        _canvas.Frame = _front;
+        _canvas.InvalidateVisual();
+        FrameRendered?.Invoke(this, EventArgs.Empty);
     }
 
     private void EnsureBitmaps(int width, int height)
@@ -162,6 +236,12 @@ public sealed partial class RtspVideoView : UserControl
         _isAttached = false;
         Unsubscribe();
         DisposeBitmaps();
+        lock (_stagingLock)
+        {
+            _stagingBuffer = null;
+            _uiCopyBuffer = null;
+            _hasStagingFrame = false;
+        }
         base.OnDetachedFromVisualTree(e);
     }
 

@@ -354,7 +354,7 @@
       <Border IsVisible="{Binding IsConnecting}"
               Background="#A0000000">
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14">
-          <ProgressBar IsIndeterminate="True" Width="180" />
+          <ProgressBar IsIndeterminate="{Binding IsConnecting}" Width="180" />
           <TextBlock Text="{Binding [Stream.Connecting], Source={x:Static svc:Localizer.Instance}}"
                      Foreground="White"
                      FontSize="{StaticResource FontSizeMd}"

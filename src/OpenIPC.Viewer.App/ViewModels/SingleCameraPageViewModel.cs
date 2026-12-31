@@ -1068,7 +1068,12 @@ public sealed partial class SingleCameraPageViewModel : ViewModelBase, IAsyncDis
                             StreamErrorMessage = null;
                     }
                 }));
-                _telemetrySub = session.Telemetry.Subscribe(t => Telemetry = t);
+                _telemetrySub = session.Telemetry.Subscribe(t => Dispatcher.UIThread.Post(() =>
+                {
+                    if (_disposed || (Session is not null && !ReferenceEquals(Session, session)))
+                        return;
+                    Telemetry = t;
+                }, DispatcherPriority.Background));
                 // Capability detect: first decoded audio frame reveals the camera
                 // has a mic, which un-hides the speaker controls.
                 _audioPresenceSub = session.AudioFrames.Subscribe(_ =>

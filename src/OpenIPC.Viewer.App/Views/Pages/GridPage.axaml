@@ -575,7 +575,7 @@
                       <!-- Connecting / reconnecting dim overlay with spinner. -->
                       <Border IsVisible="{Binding IsConnecting}" Background="#80000000">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
-                          <ProgressBar IsIndeterminate="True" Width="110" />
+                          <ProgressBar IsIndeterminate="{Binding IsConnecting}" Width="110" />
                           <TextBlock Text="{Binding ConnectingLabel}"
                                      Foreground="{StaticResource TextSecondaryBrush}"
                                      FontSize="{StaticResource FontSizeSm}"
